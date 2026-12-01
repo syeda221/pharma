@@ -802,13 +802,8 @@
                                                         }
                                                     }
 
-                                                    // Extract bonus pieces
-                                                    $bonusPieces = 0;
-                                                    if (!empty($item->bonus_qty) && (float)$item->bonus_qty > 0) {
-                                                        $bonusPieces = (float)$item->bonus_qty;
-                                                    } elseif ($variantData && isset($variantData['bonus']) && $variantData['bonus'] !== '-' && is_numeric($variantData['bonus'])) {
-                                                        $bonusPieces = (float)$variantData['bonus'];
-                                                    }
+                                                    // Extract genuine bonus pieces (prevents stale color JSON from overriding when bonus_qty is 0)
+                                                    $bonusPieces = \App\Models\SaleItem::resolveBonusQty($item);
 
                                                     // Check live product variant data for updated pack size / conversion factor
                                                     $liveVariant = null;
@@ -980,14 +975,7 @@
 
                                                     $variantLabel = '';
                                                     $vSize = '-';
-                                                    $vCol = '-';
-                                                    if ($bonusPieces > 0) {
-                                                        $vCol = (float)$netBonusPieces;
-                                                    } elseif ($variantData && isset($variantData['bonus']) && $variantData['bonus'] !== '-') {
-                                                        $vCol = max(0, (float)$variantData['bonus'] - $retBonusPieces);
-                                                    } elseif ($variantData && isset($variantData['color']) && $variantData['color'] !== '-') {
-                                                        $vCol = $variantData['color'];
-                                                    }
+                                                    $vCol = ($bonusPieces > 0) ? (float)$netBonusPieces : '';
 
                                                     $activeVar = !empty($variantData) ? $variantData : ($liveVariant ?? []);
                                                     if (!empty($activeVar)) {
@@ -998,9 +986,6 @@
                                                         if ($sizeVal !== '') {
                                                             $vSize = $sizeVal;
                                                         }
-                                                        if ($colVal !== '') {
-                                                            $vCol = $colVal;
-                                                        }
 
                                                         $extraParts = [];
                                                         if (!empty($nameVal) && strtolower($nameVal) !== strtolower(trim($prod->item_name ?? ''))) {
@@ -1009,7 +994,7 @@
                                                         if ($sizeVal !== '') {
                                                             $extraParts[] = $sizeVal;
                                                         }
-                                                        if ($colVal !== '' && $colVal !== $sizeVal) {
+                                                        if ($colVal !== '' && $colVal !== $sizeVal && !is_numeric($colVal)) {
                                                             $extraParts[] = "({$colVal})";
                                                         }
                                                         if (!empty($extraParts)) {
@@ -1088,7 +1073,7 @@
                                                         <input type="number" step="any" min="0"
                                                             class="form-control color-display text-center"
                                                             name="bonus_display[]"
-                                                            value="{{ ($vCol ?? '') !== '-' ? ($vCol ?? '') : '' }}"
+                                                            value="{{ ($vCol !== '' && (float)$vCol > 0) ? (float)$vCol : '' }}"
                                                             placeholder="0">
                                                         @if($retBonusPieces > 0)
                                                             <div class="text-danger fw-bold text-center" style="font-size: 0.65rem; line-height: 1.1; margin-top: 2px;" title="Original Bonus: {{ (float)$bonusPieces }} pcs, Returned Bonus: {{ (float)$retBonusPieces }} pcs">

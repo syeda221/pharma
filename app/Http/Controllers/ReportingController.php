@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Product;
 use App\Models\Category;
+use App\Models\SaleItem;
 use App\Models\Warehouse;
 use App\Models\Unit;
 use Illuminate\Http\Request;
@@ -1068,15 +1069,7 @@ class ReportingController extends Controller
                     $soldAmount = 0;
                     foreach ($salesList as $sItem) {
                         if ($this->matchSaleItemToVariant($sItem, $v)) {
-                            $bQty = (float)($sItem->bonus_qty ?? 0);
-                            $vData = null;
-                            if (!empty($sItem->color)) {
-                                $b64 = base64_decode($sItem->color, true);
-                                $vData = ($b64 !== false) ? json_decode($b64, true) : json_decode($sItem->color, true);
-                            }
-                            if ($bQty <= 0 && is_array($vData) && !empty($vData['bonus']) && is_numeric($vData['bonus'])) {
-                                $bQty = (float)$vData['bonus'];
-                            }
+                            $bQty = SaleItem::resolveBonusQty($sItem);
                             if (isset($sItem->sale_status) && ($sItem->sale_status === 'returned' || $sItem->sale_status == 1)) {
                                 $bQty = 0;
                             }
@@ -1223,15 +1216,7 @@ class ReportingController extends Controller
                 $soldQtyPieces = 0;
                 $soldAmount = 0;
                 foreach ($salesList as $sItem) {
-                    $bQty = (float)($sItem->bonus_qty ?? 0);
-                    $vData = null;
-                    if (!empty($sItem->color)) {
-                        $b64 = base64_decode($sItem->color, true);
-                        $vData = ($b64 !== false) ? json_decode($b64, true) : json_decode($sItem->color, true);
-                    }
-                    if ($bQty <= 0 && is_array($vData) && !empty($vData['bonus']) && is_numeric($vData['bonus'])) {
-                        $bQty = (float)$vData['bonus'];
-                    }
+                    $bQty = SaleItem::resolveBonusQty($sItem);
                     if (isset($sItem->sale_status) && ($sItem->sale_status === 'returned' || $sItem->sale_status == 1)) {
                         $bQty = 0;
                     }
@@ -1400,15 +1385,7 @@ class ReportingController extends Controller
                 $cogs = 0;
 
                 foreach ($mItems as $sItem) {
-                    $bQty = (float)($sItem->bonus_qty ?? 0);
-                    $vData = null;
-                    if (!empty($sItem->color)) {
-                        $b64 = base64_decode($sItem->color, true);
-                        $vData = ($b64 !== false) ? json_decode($b64, true) : json_decode($sItem->color, true);
-                    }
-                    if ($bQty <= 0 && is_array($vData) && !empty($vData['bonus']) && is_numeric($vData['bonus'])) {
-                        $bQty = (float)$vData['bonus'];
-                    }
+                    $bQty = SaleItem::resolveBonusQty($sItem);
                     if (isset($sItem->sale_status) && ($sItem->sale_status === 'returned' || $sItem->sale_status == 1)) {
                         $bQty = 0;
                     }
@@ -1617,15 +1594,7 @@ class ReportingController extends Controller
                     $itemNet -= ($item->total_extradiscount * $proportion);
                 }
 
-                $bQty = (float)($item->bonus_qty ?? 0);
-                $vData = null;
-                if (!empty($item->color)) {
-                    $b64 = base64_decode($item->color, true);
-                    $vData = ($b64 !== false) ? json_decode($b64, true) : json_decode($item->color, true);
-                }
-                if ($bQty <= 0 && is_array($vData) && !empty($vData['bonus']) && is_numeric($vData['bonus'])) {
-                    $bQty = (float)$vData['bonus'];
-                }
+                $bQty = SaleItem::resolveBonusQty($item);
                 if (isset($item->sale_status) && ($item->sale_status === 'returned' || $item->sale_status == 1)) {
                     $bQty = 0;
                 }
@@ -1868,15 +1837,8 @@ class ReportingController extends Controller
                 // Bonus Quantity & Amount at Base Price
                 $bQty = 0;
                 if (!$isSaleReturned) {
-                    $bQty = (float)($it->bonus_qty ?? 0);
-                    $vData = null;
-                    if (!empty($it->color)) {
-                        $b64 = base64_decode($it->color, true);
-                        $vData = ($b64 !== false) ? json_decode($b64, true) : json_decode($it->color, true);
-                    }
-                    if ($bQty <= 0 && is_array($vData) && !empty($vData['bonus']) && is_numeric($vData['bonus'])) {
-                        $bQty = (float)$vData['bonus'];
-                    }
+                    $bQty = SaleItem::resolveBonusQty($it);
+                    $vData = SaleItem::decodeVariantData($it->color ?? null);
 
                     if ($bQty != 0) {
                         $basePrice = 0;
@@ -3828,6 +3790,8 @@ class ReportingController extends Controller
             $salesQuery->whereIn('products.brand_id', $brandIds);
         }
 
+        $totalInvoicesCount = (int) ((clone $salesQuery)->select(DB::raw('COUNT(DISTINCT sales.id) as cnt'))->value('cnt') ?? 0);
+
         $salesData = $salesQuery->groupBy(
             'sales.customer_id',
             'customers.customer_name',
@@ -3946,7 +3910,6 @@ class ReportingController extends Controller
 
         // 3. Group by Customer
         $grouped = [];
-        $totalInvoicesCount  = 0;
         $totalSoldQty        = 0;
         $totalBonusQty       = 0;
         $totalReturnQty      = 0;
@@ -4029,7 +3992,6 @@ class ReportingController extends Controller
             $totalDiscountAmount += $discAmt;
             $totalReturnAmount   += $retAmt;
             $totalNetSaleAmount  += $netAmt;
-            $totalInvoicesCount  += (int) $row->invoice_count;
         }
 
         // Include any returns that occurred without sales in this period
@@ -4196,6 +4158,8 @@ class ReportingController extends Controller
             $salesQuery->whereIn('products.brand_id', $brandIds);
         }
 
+        $grandInvoices = (int) ((clone $salesQuery)->select(DB::raw('COUNT(DISTINCT sales.id) as cnt'))->value('cnt') ?? 0);
+
         $salesData = $salesQuery->groupBy(
             'sale_items.product_id',
             'products.item_code',
@@ -4317,7 +4281,6 @@ class ReportingController extends Controller
         $grandDiscount = 0;
         $grandRetAmount = 0;
         $grandNetRevenue = 0;
-        $grandInvoices = 0;
 
         foreach ($salesData as $s) {
             $pId = $s->product_id ?: ('MANUAL_' . $s->product_name);
@@ -4394,7 +4357,6 @@ class ReportingController extends Controller
             $grandDiscount += $discAmt;
             $grandRetAmount += $retAmt;
             $grandNetRevenue += $netRev;
-            $grandInvoices += (int) $s->invoice_count;
         }
 
         // Include returns with zero sales in period

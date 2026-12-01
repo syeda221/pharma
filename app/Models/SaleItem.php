@@ -58,4 +58,52 @@ class SaleItem extends Model
     {
         return $this->belongsTo(Warehouse::class);
     }
+
+    /**
+     * Decode the serialized variant payload stored in `sale_items.color`.
+     */
+    public static function decodeVariantData(?string $color): array
+    {
+        if (empty($color)) {
+            return [];
+        }
+
+        $b64 = base64_decode($color, true);
+        if ($b64 !== false) {
+            $decoded = json_decode($b64, true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+        }
+
+        $json = json_decode($color, true);
+        return is_array($json) ? $json : [];
+    }
+
+    /**
+     * Resolve genuine free bonus quantity for a sale item.
+     * Prevents stale `color` JSON values from turning billed pieces into bonus
+     * when `bonus_qty` is 0 and no extra dispatched pieces exist in `total_pieces`.
+     */
+    public static function resolveBonusQty(object $item): float
+    {
+        $bQty = (float) ($item->bonus_qty ?? 0);
+        if ($bQty > 0) {
+            return $bQty;
+        }
+
+        $totalPieces = (float) ($item->total_pieces ?? 0);
+        $billedQty   = (float) ($item->qty ?? 0);
+        $extraPieces = max(0.0, $totalPieces - $billedQty);
+        if ($extraPieces <= 0) {
+            return 0.0;
+        }
+
+        $vData = self::decodeVariantData($item->color ?? null);
+        if (!empty($vData['bonus']) && is_numeric($vData['bonus']) && (float) $vData['bonus'] > 0) {
+            return min((float) $vData['bonus'], $extraPieces);
+        }
+
+        return 0.0;
+    }
 }

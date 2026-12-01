@@ -990,10 +990,8 @@
             if (data.variant_data) {
                 try {
                     const vd = JSON.parse(atob(data.variant_data));
-                    if (vd.bonus !== undefined && vd.bonus !== null && vd.bonus !== '' && vd.bonus !== '-') {
+                    if (vd.bonus !== undefined && vd.bonus !== null && vd.bonus !== '' && vd.bonus !== '-' && parseFloat(vd.bonus) > 0) {
                         bVal = vd.bonus;
-                    } else if (vd.color !== undefined && vd.color !== null && vd.color !== '-' && !isNaN(vd.color)) {
-                        bVal = vd.color;
                     }
                 } catch(e) {}
             }
@@ -1280,7 +1278,14 @@
                     if (typeof variantData !== 'object' || variantData === null) {
                         variantData = {};
                     }
-                    variantData.bonus = newBonus;
+                    if (!variantData.color) {
+                        variantData.color = '-';
+                    }
+                    if (parseFloat(newBonus) > 0) {
+                        variantData.bonus = newBonus;
+                    } else {
+                        delete variantData.bonus;
+                    }
                     $row.find('.variant-data-hidden').val(btoa(JSON.stringify(variantData)));
                 }
 
@@ -1326,6 +1331,8 @@
             const newSize = $(this).val().trim();
             let variantData = {};
             const existingVd = $row.find('.variant-data-hidden').val();
+            const bonusVal = parseFloat($row.find('.color-display').val()) || 0;
+            const defaultVd = bonusVal > 0 ? { color: '-', bonus: bonusVal } : { color: '-' };
             if (existingVd) {
                 try {
                     const decoded = atob(existingVd);
@@ -1334,14 +1341,14 @@
                     try {
                         variantData = JSON.parse(existingVd);
                     } catch(e2) {
-                        variantData = { color: $row.find('.color-display').val() || '-' };
+                        variantData = defaultVd;
                     }
                 }
             } else {
-                variantData = { color: $row.find('.color-display').val() || '-' };
+                variantData = defaultVd;
             }
             if (typeof variantData !== 'object' || variantData === null) {
-                variantData = { color: $row.find('.color-display').val() || '-' };
+                variantData = defaultVd;
             }
             variantData.size = newSize;
             $row.find('.variant-data-hidden').val(btoa(JSON.stringify(variantData)));

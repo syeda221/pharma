@@ -251,15 +251,8 @@ class SaleController extends Controller
             $saleCogs = 0;
             if ($sale->items && $sale->items->count() > 0) {
                 foreach ($sale->items as $item) {
-                    $bQty = (float)($item->bonus_qty ?? 0);
-                    $vData = null;
-                    if (!empty($item->color)) {
-                        $b64 = base64_decode($item->color, true);
-                        $vData = ($b64 !== false) ? json_decode($b64, true) : json_decode($item->color, true);
-                    }
-                    if ($bQty <= 0 && is_array($vData) && !empty($vData['bonus']) && is_numeric($vData['bonus'])) {
-                        $bQty = (float)$vData['bonus'];
-                    }
+                    $bQty = SaleItem::resolveBonusQty($item);
+                    $vData = SaleItem::decodeVariantData($item->color ?? null);
 
                     // Base Price (purch_price / purchase_price / base_price)
                     $basePrice = 0;
@@ -2127,6 +2120,9 @@ class SaleController extends Controller
                     continue;
                 }
 
+                $liveVariant = null;
+                $bonusQty = 0;
+
                 if ($isManual) {
                     $inputPrice = (float) ($request->price_per_piece[$index] ?? 0);
                     $dbPrice = $inputPrice;
@@ -2320,21 +2316,18 @@ class SaleController extends Controller
 
                 $colorVal = $request->color[$index] ?? null;
                 $sizeVal = $request->size_display[$index] ?? ($request->size[$index] ?? null);
-                $bonusVal = $request->bonus_display[$index] ?? ($request->bonus[$index] ?? ($request->color_display[$index] ?? null));
 
-                $vData = [];
-                if (!empty($colorVal)) {
-                    $b64 = base64_decode($colorVal, true);
-                    $vData = ($b64 !== false) ? json_decode($b64, true) : json_decode($colorVal, true);
-                }
-                if (!is_array($vData)) {
-                    $vData = [];
-                }
+                $vData = SaleItem::decodeVariantData($colorVal);
                 if ($sizeVal !== null && $sizeVal !== '' && $sizeVal !== '-') {
                     $vData['size'] = $sizeVal;
                 }
-                if ($bonusVal !== null && $bonusVal !== '' && $bonusVal !== '-') {
-                    $vData['bonus'] = $bonusVal;
+                if ($bonusQty > 0) {
+                    $vData['bonus'] = (string) $bonusQty;
+                } else {
+                    unset($vData['bonus']);
+                }
+                if (isset($vData['color']) && is_numeric($vData['color']) && (!$liveVariant || ($liveVariant['color'] ?? '-') === '-')) {
+                    $vData['color'] = '-';
                 }
                 if (!empty($vData)) {
                     $colorVal = base64_encode(json_encode($vData));
@@ -2944,16 +2937,7 @@ class SaleController extends Controller
                 $stock->quantity = round($stock->total_pieces / ($ppb > 0 ? $ppb : 1), 2);
                 $stock->save();
 
-                $itemBonus = (float)($item->bonus_qty ?? 0);
-                if ($itemBonus <= 0 && !empty($item->color)) {
-                    try {
-                        $b64 = base64_decode($item->color, true);
-                        $vData = ($b64 !== false) ? json_decode($b64, true) : json_decode($item->color, true);
-                        if (is_array($vData) && !empty($vData['bonus']) && is_numeric($vData['bonus'])) {
-                            $itemBonus = (float)$vData['bonus'];
-                        }
-                    } catch (\Exception $e) {}
-                }
+                $itemBonus = SaleItem::resolveBonusQty($item);
                 $bonusInfo = ($itemBonus > 0) ? ' (Sold: ' . ($item->qty) . ', Bonus: ' . $itemBonus . ')' : '';
                 // Movement
                 if ($effectiveQtyToDeduct > 0) {
@@ -3148,8 +3132,8 @@ class SaleController extends Controller
 
             $variantUnit = $variant['unit'] ?? ($liveVariant['unit'] ?? ($item->product->unit->name ?? ''));
 
-            $bonusQty = (float)($item->bonus_qty ?? 0);
-            $bonusDisplayVal = $bonusQty > 0 ? $bonusQty : ($variant['bonus'] ?? ($variant['color'] ?? ''));
+            $bonusQty = SaleItem::resolveBonusQty($item);
+            $bonusDisplayVal = $bonusQty > 0 ? $bonusQty : '';
 
             return [
                 'is_manual' => $item->is_manual,
