@@ -27,6 +27,16 @@ class SaleController extends Controller
         $userId = auth()->id();
         $prefKey = $userId ? "sale_filter_prefs_user_{$userId}" : null;
 
+        $parseZoneIds = function ($rawZone) {
+            if (is_string($rawZone) && str_contains($rawZone, ',')) {
+                $rawZone = explode(',', $rawZone);
+            }
+            return array_values(array_filter(
+                array_map('trim', (array) $rawZone),
+                fn($v) => $v !== '' && $v !== 'all'
+            ));
+        };
+
         if ($request->has('reset') || $request->has('clear_filter')) {
             // User explicitly reset/cleared filters
             session()->forget('sale_filter_prefs');
@@ -66,6 +76,13 @@ class SaleController extends Controller
                 // User actively applied/changed a filter: save to Session, Cookie (1 yr) & DB settings
                 $activePrefs = [];
                 foreach ($filterFields as $f) {
+                    if ($f === 'zone_id') {
+                        $zVals = $parseZoneIds($request->input('zone_id'));
+                        if (!empty($zVals)) {
+                            $activePrefs['zone_id'] = $zVals;
+                        }
+                        continue;
+                    }
                     if ($request->filled($f) && $request->input($f) !== 'all') {
                         $activePrefs[$f] = $request->input($f);
                     }
@@ -131,6 +148,11 @@ class SaleController extends Controller
                 }
             }
         }
+
+        $zoneIds = $parseZoneIds($request->input('zone_id'));
+        $zoneCustomerIds = !empty($zoneIds)
+            ? Customer::whereIn('zone', $zoneIds)->pluck('id')->toArray()
+            : null;
 
         $query = Sale::with(['customer_relation', 'items.product', 'returns.items'])
             ->whereIn('sale_status', ['draft', 'booked', 'posted', 'returned']);
@@ -211,9 +233,9 @@ class SaleController extends Controller
         }
 
         // Apply Zone Filter
-        if ($request->filled('zone_id')) {
-            $query->whereHas('customer_relation', function($q) use ($request) {
-                $q->where('zone', $request->zone_id);
+        if (!empty($zoneIds)) {
+            $query->whereHas('customer_relation', function($q) use ($zoneIds) {
+                $q->whereIn('zone', $zoneIds);
             });
         }
 
@@ -529,9 +551,8 @@ class SaleController extends Controller
         })->with(["items.product", "customer"]);
         if ($request->customer_id && $request->customer_id !== "all") {
             $standaloneRetQuery->where("customer_id", $request->customer_id);
-        } elseif ($request->filled("zone_id") && $request->zone_id !== "all") {
-            $zCustIds = \App\Models\Customer::where("zone", $request->zone_id)->pluck("id")->toArray();
-            $standaloneRetQuery->whereIn("customer_id", $zCustIds);
+        } elseif ($zoneCustomerIds !== null) {
+            $standaloneRetQuery->whereIn("customer_id", $zoneCustomerIds);
         }
         if ($request->filled("customer_type") && $request->customer_type !== "all") {
             $cTypeCustIds = \App\Models\Customer::where("customer_type", $request->customer_type)->pluck("id")->toArray();
@@ -581,9 +602,8 @@ class SaleController extends Controller
             ->join('sale_returns as sr', 'sr.id', '=', 'sri.sale_return_id');
         if ($request->customer_id && $request->customer_id !== 'all') {
             $allReturnQuery->where('sr.customer_id', $request->customer_id);
-        } elseif ($request->filled('zone_id') && $request->zone_id !== 'all') {
-            $zCustIds = \App\Models\Customer::where('zone', $request->zone_id)->pluck('id')->toArray();
-            $allReturnQuery->whereIn('sr.customer_id', $zCustIds);
+        } elseif ($zoneCustomerIds !== null) {
+            $allReturnQuery->whereIn('sr.customer_id', $zoneCustomerIds);
         }
         if ($request->filled('customer_type') && $request->customer_type !== 'all') {
             $cTypeCustIds = \App\Models\Customer::where('customer_type', $request->customer_type)->pluck('id')->toArray();
@@ -721,9 +741,8 @@ class SaleController extends Controller
         $medicalSamplesQuery = \App\Models\MedicalSample::with(['items.product', 'customer', 'warehouse']);
         if ($request->customer_id && $request->customer_id !== "all") {
             $medicalSamplesQuery->where("customer_id", $request->customer_id);
-        } elseif ($request->filled("zone_id") && $request->zone_id !== "all") {
-            $zCustIds = \App\Models\Customer::where("zone", $request->zone_id)->pluck("id")->toArray();
-            $medicalSamplesQuery->whereIn("customer_id", $zCustIds);
+        } elseif ($zoneCustomerIds !== null) {
+            $medicalSamplesQuery->whereIn("customer_id", $zoneCustomerIds);
         }
         if ($startDate && $endDate) {
             $medicalSamplesQuery->where(function($q) use ($startDate, $endDate) {

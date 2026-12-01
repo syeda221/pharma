@@ -737,7 +737,7 @@ class SaleReturnController extends Controller
     /**
      * Delete a sale return (full or partial) and cleanly reverse ledger, vouchers, stock, and sale status.
      */
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
         DB::beginTransaction();
 
@@ -752,44 +752,103 @@ class SaleReturnController extends Controller
             $customerId = $return->customer_id;
             $returnInvoice = $return->return_invoice;
             $saleId = $return->sale_id;
+            $returnPattern = '/#' . preg_quote($returnInvoice, '/') . '(?!\d)/';
 
-            // 1. Revert warehouse stocks (remove returned goods)
+            // 1. Revert warehouse stocks (remove returned goods, matching creation conv_factor) and trigger model events
             foreach ($return->items as $item) {
                 $stock = WarehouseStock::where('warehouse_id', $item->warehouse_id)
                     ->where('product_id', $item->product_id)
+                    ->lockForUpdate()
                     ->first();
                 if ($stock) {
-                    $ppb = (int)($item->product->pieces_per_box ?? 1);
-                    if ($ppb <= 0) $ppb = 1;
-                    $stock->total_pieces = $stock->total_pieces - (float)$item->qty;
+                    $ppb = (int) ($item->product->pieces_per_box ?? 1);
+                    if ($ppb <= 0) {
+                        $ppb = 1;
+                    }
+
+                    $stockQty = (float) $item->qty;
+                    $sizeMode = $item->product->size_mode ?? 'by_pieces';
+                    if (($sizeMode === 'by_kg' || $sizeMode === 'by_gm') && !empty($item->color)) {
+                        $b64 = base64_decode($item->color, true);
+                        $variantData = ($b64 !== false) ? json_decode($b64, true) : json_decode($item->color, true);
+                        if (is_array($variantData) && isset($variantData['conv_factor']) && (float) $variantData['conv_factor'] > 0) {
+                            $stockQty = $stockQty * (float) $variantData['conv_factor'];
+                        }
+                    }
+
+                    $stock->total_pieces = (float) $stock->total_pieces - $stockQty;
                     $stock->quantity = $stock->total_pieces / $ppb;
                     $stock->save();
                 }
+
+                // Individual delete fires SaleReturnItem::deleted (restoring DistributorStock when applicable)
+                $item->delete();
             }
 
             // 2. Delete stock movements
             DB::table('stock_movements')
-                ->where('ref_type', 'SALE_RETURN')
+                ->whereIn('ref_type', ['SALE_RETURN', 'sale_return'])
                 ->where('ref_id', $return->id)
                 ->delete();
 
-            // 3. Delete vouchers & journal entries (Credit Note & Payment refunds)
-            $vouchers = \App\Models\VoucherMaster::where('remarks', 'LIKE', "%{$returnInvoice}%")
-                ->orWhereHas('details', fn($q) => $q->where('narration', 'LIKE', "%{$returnInvoice}%"))
-                ->get();
+            // 3. Reverse journal entries (restoring Accounts.current_balance) & delete vouchers
+            $journalService = app(\App\Services\JournalEntryService::class);
+            $vouchers = \App\Models\VoucherMaster::with('details')
+                ->where(function ($q) use ($returnInvoice) {
+                    $q->where('remarks', 'LIKE', "%#{$returnInvoice}%")
+                      ->orWhereHas('details', fn($dq) => $dq->where('narration', 'LIKE', "%#{$returnInvoice}%"));
+                })
+                ->get()
+                ->filter(function ($vm) use ($returnPattern) {
+                    if (preg_match($returnPattern, (string) ($vm->remarks ?? ''))) {
+                        return true;
+                    }
+                    foreach ($vm->details as $d) {
+                        if (preg_match($returnPattern, (string) ($d->narration ?? ''))) {
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+
             foreach ($vouchers as $vm) {
-                \App\Models\JournalEntry::where('source_type', \App\Models\VoucherMaster::class)
-                    ->where('source_id', $vm->id)
-                    ->delete();
+                $journalService->reverseEntriesForSource($vm);
                 \App\Models\VoucherDetail::where('voucher_master_id', $vm->id)->delete();
                 $vm->delete();
             }
+            $journalService->reverseEntriesForSource($return);
 
-            // 4. Delete CustomerLedger entries if any
+            // 4. Revert CustomerLedger entries and adjust subsequent running balances & customer previous_balance
             if ($customerId) {
-                \App\Models\CustomerLedger::where('customer_id', $customerId)
-                    ->where('description', 'LIKE', "%{$returnInvoice}%")
-                    ->delete();
+                $ledgerEntries = \App\Models\CustomerLedger::where('customer_id', $customerId)
+                    ->where('description', 'LIKE', "%#{$returnInvoice}%")
+                    ->orderBy('id', 'asc')
+                    ->get()
+                    ->filter(fn($row) => preg_match($returnPattern, (string) $row->description));
+
+                $totalRestoreDelta = 0.0;
+                foreach ($ledgerEntries as $ledgerRow) {
+                    $rowDelta = (float) $ledgerRow->previous_balance - (float) $ledgerRow->closing_balance;
+                    $totalRestoreDelta += $rowDelta;
+
+                    if (abs($rowDelta) > 0.0001) {
+                        DB::update(
+                            'UPDATE customer_ledgers SET previous_balance = previous_balance + ?, closing_balance = closing_balance + ? WHERE customer_id = ? AND id > ?',
+                            [$rowDelta, $rowDelta, $customerId, $ledgerRow->id]
+                        );
+                    }
+                    $ledgerRow->delete();
+                }
+
+                if (abs($totalRestoreDelta) > 0.0001) {
+                    // Use query builder increment so Customer::getPreviousBalanceAttribute() accessor does not overwrite legacy raw column
+                    DB::table('customers')
+                        ->where('id', $customerId)
+                        ->update([
+                            'previous_balance' => DB::raw('COALESCE(previous_balance, 0) + ' . sprintf('%.4F', $totalRestoreDelta)),
+                            'updated_at' => now(),
+                        ]);
+                }
             }
 
             // 5. Restore Sale Status if it was marked 'returned'
@@ -805,22 +864,13 @@ class SaleReturnController extends Controller
                 }
             }
 
-            // 6. Delete items and return record
-            $return->items()->delete();
+            // 6. Delete return header record
             $return->delete();
-
-            // 7. Re-sync customer balance
-            if ($customerId) {
-                $cust = Customer::find($customerId);
-                if ($cust) {
-                    $cust->previous_balance = app(\App\Services\BalanceService::class)->getCustomerBalance($customerId);
-                    $cust->save();
-                }
-            }
 
             DB::commit();
 
-            return redirect()->route('sale.return.index')->with('success', "Sale Return #{$returnInvoice} deleted successfully. Stock, ledger, and sale status have been restored.");
+            $targetRoute = $request->input('redirect_to') === 'sale' ? 'sale.index' : 'sale.return.index';
+            return redirect()->route($targetRoute)->with('success', "Sale Return #{$returnInvoice} deleted successfully. Stock, ledger, and vouchers have been restored.");
 
         } catch (\Exception $e) {
             DB::rollBack();

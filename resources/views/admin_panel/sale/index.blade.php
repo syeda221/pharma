@@ -215,9 +215,109 @@
             right: 4px !important;
         }
         .filter-panel .select2-container--default.select2-container--focus .select2-selection--single,
-        .filter-panel .select2-container--default.select2-container--open .select2-selection--single {
+        .filter-panel .select2-container--default.select2-container--open .select2-selection--single,
+        .filter-panel .select2-container--default.select2-container--focus .select2-selection--multiple,
+        .filter-panel .select2-container--default.select2-container--open .select2-selection--multiple {
             border-color: #2563eb !important;
             box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12) !important;
+        }
+        /* Compact Multi-Select (Zones) in Filter Panel */
+        .filter-panel .select2-container--default .select2-selection--multiple {
+            height: 30px !important;
+            min-height: 30px !important;
+            max-height: 30px !important;
+            border: 1px solid #cbd5e1 !important;
+            border-radius: 6px !important;
+            padding: 0 20px 0 4px !important;
+            background-color: #ffffff !important;
+            display: flex !important;
+            align-items: center !important;
+            position: relative !important;
+            cursor: pointer !important;
+            overflow: hidden !important;
+        }
+        .filter-panel .select2-container--default .select2-selection--multiple .select2-selection__rendered {
+            display: flex !important;
+            align-items: center !important;
+            flex-wrap: nowrap !important;
+            gap: 3px !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            list-style: none !important;
+            width: 100% !important;
+            overflow-x: auto !important;
+            overflow-y: hidden !important;
+            white-space: nowrap !important;
+            scrollbar-width: none;
+        }
+        .filter-panel .select2-container--default .select2-selection--multiple .select2-selection__rendered::-webkit-scrollbar {
+            display: none;
+        }
+        .filter-panel .select2-container--default .select2-selection--multiple .select2-selection__choice {
+            background-color: #eff6ff !important;
+            border: 1px solid #bfdbfe !important;
+            color: #1d4ed8 !important;
+            font-size: 10.5px !important;
+            font-weight: 600 !important;
+            border-radius: 4px !important;
+            padding: 0 5px !important;
+            margin: 0 !important;
+            line-height: 19px !important;
+            height: 21px !important;
+            white-space: nowrap !important;
+            flex-shrink: 0 !important;
+            display: inline-flex !important;
+            align-items: center !important;
+        }
+        .filter-panel .select2-container--default .select2-selection--multiple .select2-selection__choice__remove {
+            color: #1d4ed8 !important;
+            margin-right: 4px !important;
+            font-weight: 700 !important;
+            border: none !important;
+            background: transparent !important;
+            padding: 0 !important;
+        }
+        .filter-panel .select2-container--default .select2-selection--multiple .select2-selection__choice__remove:hover {
+            color: #dc2626 !important;
+            background: transparent !important;
+        }
+        .filter-panel .select2-container--default .select2-selection--multiple .select2-selection__clear {
+            position: absolute !important;
+            right: 5px !important;
+            top: 50% !important;
+            transform: translateY(-50%) !important;
+            margin: 0 !important;
+            color: #64748b !important;
+            font-size: 14px !important;
+            line-height: 1 !important;
+            background: #ffffff !important;
+            padding-left: 2px !important;
+            z-index: 2 !important;
+        }
+        .filter-panel .select2-container--default .select2-selection--multiple .select2-search--inline {
+            display: inline-flex !important;
+            align-items: center !important;
+            margin: 0 !important;
+            flex: 1 0 auto !important;
+        }
+        .filter-panel .select2-container--default .select2-selection--multiple .select2-search--inline .select2-search__field {
+            margin: 0 !important;
+            padding: 0 2px !important;
+            height: 24px !important;
+            line-height: 24px !important;
+            font-size: 11.5px !important;
+            font-weight: 500 !important;
+            color: #0f172a !important;
+            min-width: 45px !important;
+        }
+        .filter-panel .select2-container--default .select2-selection--multiple .select2-search--inline .select2-search__field::placeholder {
+            color: #0f172a !important;
+            opacity: 1 !important;
+        }
+        .select2-results__option[aria-selected=true] {
+            background-color: #eff6ff !important;
+            color: #1d4ed8 !important;
+            font-weight: 600 !important;
         }
         .select2-dropdown {
             border: 1px solid #cbd5e1 !important;
@@ -849,7 +949,7 @@
                                         </div>
 
                                         {{-- Customer (flexible to fill remaining space) --}}
-                                        <div style="flex: 1 1 180px; min-width: 140px;">
+                                        <div style="flex: 1 1 150px; min-width: 120px;">
                                             <select class="form-select select2-customer" name="customer_id" id="filter_customer_id" style="width:100%;">
                                                 <option value="">All Customers</option>
                                                 @foreach ($customers as $c)
@@ -876,12 +976,21 @@
                                             </select>
                                         </div>
 
-                                        {{-- Zone --}}
-                                        <div style="width: 95px; flex-shrink: 0;">
-                                            <select class="form-select text-center" name="zone_id" id="filter_zone_id" title="Zone">
-                                                <option value="">All Zones</option>
+                                        {{-- Zone (Multi-Select) --}}
+                                        @php
+                                            $rawZoneReq = request('zone_id');
+                                            if (is_string($rawZoneReq) && str_contains($rawZoneReq, ',')) {
+                                                $rawZoneReq = explode(',', $rawZoneReq);
+                                            }
+                                            $selectedZones = array_values(array_filter(
+                                                array_map('strval', (array) $rawZoneReq),
+                                                fn($v) => $v !== '' && $v !== 'all'
+                                            ));
+                                        @endphp
+                                        <div style="flex: 0 1 165px; min-width: 130px;">
+                                            <select class="form-select select2-zones" name="zone_id[]" id="filter_zone_id" multiple="multiple" data-placeholder="All Zones" title="Zones (Select One or Multiple)" style="width:100%;">
                                                 @foreach($zones as $z)
-                                                    <option value="{{ $z->id }}" {{ request('zone_id') == $z->id ? 'selected' : '' }}>{{ $z->zone }}</option>
+                                                    <option value="{{ $z->id }}" {{ in_array((string) $z->id, $selectedZones, true) ? 'selected' : '' }}>{{ $z->zone }}</option>
                                                 @endforeach
                                             </select>
                                         </div>
@@ -946,6 +1055,16 @@
                 });
             }
 
+            // Initialize Select2 Multi-Select for Zones dropdown
+            if ($('.select2-zones').length > 0) {
+                $('.select2-zones').select2({
+                    placeholder: "All Zones",
+                    allowClear: true,
+                    closeOnSelect: false,
+                    width: '100%'
+                });
+            }
+
             // Function to initialize DataTable safely
             function initDataTable() {
                 try {
@@ -993,11 +1112,17 @@
             });
 
             let currentStatus = '{{ request("status") ?? "all" }}';
+            let salesFilterXhr = null;
+            let zoneFilterDebounce = null;
+            const defaultSearchBtnHtml = $('#btnSearch').html();
 
             // Core AJAX Filter Function
             function applySalesFilter(extraParams = {}) {
+                if (salesFilterXhr && salesFilterXhr.readyState !== 4) {
+                    salesFilterXhr.abort();
+                }
+
                 const $btn = $('#btnSearch');
-                const origHtml = $btn.html();
                 $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Searching...');
 
                 // Ensure Flatpickr values are synced to hidden inputs before serializing
@@ -1039,7 +1164,7 @@
                             reference: $('#filter_reference').val(),
                             customer_id: $('#filter_customer_id').val(),
                             customer_type: $('#filter_customer_type').val(),
-                            zone_id: $('#filter_zone_id').val(),
+                            zone_id: $('#filter_zone_id').val() || [],
                             quick_filter: $('#quick_filter').val(),
                             status: currentStatus
                         };
@@ -1047,7 +1172,7 @@
                     } catch(e) {}
                 }
 
-                $.ajax({
+                salesFilterXhr = $.ajax({
                     url: '{{ route("sale.index") }}',
                     method: 'GET',
                     data: formData,
@@ -1055,7 +1180,7 @@
                         'X-Requested-With': 'XMLHttpRequest'
                     },
                     success: function(response) {
-                        $btn.prop('disabled', false).html(origHtml);
+                        $btn.prop('disabled', false).html(defaultSearchBtnHtml);
                         
                         if ($.fn.DataTable && $.fn.DataTable.isDataTable('#sales-table')) {
                             $('#sales-table').DataTable().destroy();
@@ -1171,8 +1296,11 @@
 
                         initDataTable();
                     },
-                    error: function(err) {
-                        $btn.prop('disabled', false).html(origHtml);
+                    error: function(err, textStatus) {
+                        if (textStatus === 'abort') {
+                            return;
+                        }
+                        $btn.prop('disabled', false).html(defaultSearchBtnHtml);
                         if (typeof Swal !== 'undefined') {
                             Swal.fire('Error', 'Failed to retrieve filtered list.', 'error');
                         } else {
@@ -1239,17 +1367,20 @@
                 applySalesFilter();
             });
 
-            // Direct listeners on Select2, Zone, Customer Type dropdowns
-            $('#filter_customer_id').on('change select2:select select2:clear', function() {
+            // Direct listeners on Customer & Customer Type dropdowns
+            $('#filter_customer_id').on('change', function() {
                 applySalesFilter();
             });
-            $('#filter_zone_id, #filter_customer_type').on('change', function() {
+            $('#filter_customer_type').on('change', function() {
                 applySalesFilter();
             });
 
-            // Delegated fallback for dynamic changes
-            $(document).on('change', '#filter_zone_id, #filter_customer_type, #filter_customer_id', function() {
-                applySalesFilter();
+            // Debounced listener for multi-select Zones dropdown
+            $('#filter_zone_id').on('change', function() {
+                clearTimeout(zoneFilterDebounce);
+                zoneFilterDebounce = setTimeout(function() {
+                    applySalesFilter();
+                }, 180);
             });
 
             // Auto-filter on Date inputs change
@@ -1333,6 +1464,7 @@
             // Reset form completely and fetch unfiltered list via AJAX
             $('#btnReset').on('click', function(e) {
                 e.preventDefault();
+                clearTimeout(zoneFilterDebounce);
 
                 // 1. Explicitly clear all filter inputs
                 $('#filter_from_date').val('');
@@ -1341,11 +1473,15 @@
                 $('#filter_reference').val('');
                 $('#quick_filter').val('custom');
                 $('#filter_customer_type').val('');
-                $('#filter_zone_id').val('');
-                
-                // 2. Clear Select2 Customer Dropdown properly
+
+                // 2. Clear Select2 Zones & Customer Dropdowns cleanly
+                if ($('.select2-zones').length > 0) {
+                    $('.select2-zones').val(null).trigger('change.select2');
+                } else {
+                    $('#filter_zone_id').val([]);
+                }
                 if ($('.select2-customer').length > 0) {
-                    $('.select2-customer').val('').trigger('change');
+                    $('.select2-customer').val('').trigger('change.select2');
                 }
                 
                 // 3. Clear Flatpickr instances

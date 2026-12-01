@@ -116,9 +116,15 @@
                             @else
                                 <li><hr class="dropdown-divider"></li>
                                 <li>
-                                    <a class="dropdown-item d-flex align-items-center gap-2 py-2 text-danger fw-bold" href="{{ route('sale.return.destroy', $sale->return_id) }}" onclick="return confirm('Are you sure you want to delete this Direct Return?');">
-                                        <i class="fas fa-trash-alt fa-fw"></i> Delete Return
-                                    </a>
+                                    <form action="{{ route('sale.return.destroy', $sale->return_id) }}" method="POST"
+                                        onsubmit="return confirm('Are you sure you want to delete Direct Return {{ $sale->invoice_no }}? This will revert stock, ledger balance, and accounting vouchers.');">
+                                        @csrf
+                                        @method('DELETE')
+                                        <input type="hidden" name="redirect_to" value="sale">
+                                        <button type="submit" class="dropdown-item d-flex align-items-center gap-2 py-2 text-danger fw-bold">
+                                            <i class="fas fa-trash-alt fa-fw"></i> Delete Return
+                                        </button>
+                                    </form>
                                 </li>
                             @endif
                         @endcan
