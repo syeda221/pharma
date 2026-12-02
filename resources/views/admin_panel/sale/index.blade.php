@@ -164,6 +164,9 @@
             border-radius: 8px !important;
             padding: 6px 10px !important;
             box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03) !important;
+            position: relative !important;
+            z-index: 30 !important;
+            overflow: visible !important;
         }
 
         .filter-toolbar-row {
@@ -215,109 +218,158 @@
             right: 4px !important;
         }
         .filter-panel .select2-container--default.select2-container--focus .select2-selection--single,
-        .filter-panel .select2-container--default.select2-container--open .select2-selection--single,
-        .filter-panel .select2-container--default.select2-container--focus .select2-selection--multiple,
-        .filter-panel .select2-container--default.select2-container--open .select2-selection--multiple {
+        .filter-panel .select2-container--default.select2-container--open .select2-selection--single {
             border-color: #2563eb !important;
             box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12) !important;
         }
-        /* Compact Multi-Select (Zones) in Filter Panel */
-        .filter-panel .select2-container--default .select2-selection--multiple {
-            height: 30px !important;
-            min-height: 30px !important;
-            max-height: 30px !important;
-            border: 1px solid #cbd5e1 !important;
-            border-radius: 6px !important;
-            padding: 0 20px 0 4px !important;
-            background-color: #ffffff !important;
-            display: flex !important;
-            align-items: center !important;
-            position: relative !important;
-            cursor: pointer !important;
-            overflow: hidden !important;
+        /* Checkbox Multi-Select Dropdown (Zones) in Filter Panel */
+        .zone-multiselect-wrap {
+            position: relative;
+            width: 140px;
+            flex-shrink: 0;
         }
-        .filter-panel .select2-container--default .select2-selection--multiple .select2-selection__rendered {
-            display: flex !important;
-            align-items: center !important;
-            flex-wrap: nowrap !important;
-            gap: 3px !important;
-            padding: 0 !important;
-            margin: 0 !important;
-            list-style: none !important;
-            width: 100% !important;
-            overflow-x: auto !important;
-            overflow-y: hidden !important;
-            white-space: nowrap !important;
-            scrollbar-width: none;
+        .zone-multiselect-btn {
+            width: 100%;
+            height: 30px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            background-color: #ffffff;
+            color: #0f172a;
+            font-size: 11.5px;
+            font-weight: 500;
+            padding: 0 8px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            cursor: pointer;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
         }
-        .filter-panel .select2-container--default .select2-selection--multiple .select2-selection__rendered::-webkit-scrollbar {
+        .zone-multiselect-btn:hover {
+            border-color: #94a3b8;
+        }
+        .zone-multiselect-btn.is-active {
+            border-color: #2563eb;
+            background-color: #f8fbff;
+            color: #1e40af;
+            font-weight: 600;
+        }
+        .zone-multiselect-btn.is-open {
+            border-color: #2563eb;
+            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+        }
+        .zone-btn-content {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            min-width: 0;
+            flex: 1;
+            overflow: hidden;
+        }
+        .zone-count-pill {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background-color: #2563eb;
+            color: #ffffff;
+            font-size: 10px;
+            font-weight: 700;
+            min-width: 17px;
+            height: 17px;
+            padding: 0 5px;
+            border-radius: 999px;
+            flex-shrink: 0;
+            line-height: 1;
+        }
+        .zone-btn-text {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-align: left;
+            display: block;
+            width: 100%;
+        }
+        .zone-multiselect-menu {
+            position: absolute;
+            top: calc(100% + 4px);
+            right: 0;
+            min-width: 225px;
+            max-width: 270px;
+            background-color: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            box-shadow: 0 12px 28px -4px rgba(15, 23, 42, 0.18);
+            z-index: 9999;
             display: none;
+            overflow: hidden;
         }
-        .filter-panel .select2-container--default .select2-selection--multiple .select2-selection__choice {
-            background-color: #eff6ff !important;
-            border: 1px solid #bfdbfe !important;
-            color: #1d4ed8 !important;
-            font-size: 10.5px !important;
-            font-weight: 600 !important;
-            border-radius: 4px !important;
-            padding: 0 5px !important;
-            margin: 0 !important;
-            line-height: 19px !important;
-            height: 21px !important;
-            white-space: nowrap !important;
-            flex-shrink: 0 !important;
-            display: inline-flex !important;
-            align-items: center !important;
+        .zone-menu-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 7px 10px;
+            background-color: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
         }
-        .filter-panel .select2-container--default .select2-selection--multiple .select2-selection__choice__remove {
-            color: #1d4ed8 !important;
-            margin-right: 4px !important;
-            font-weight: 700 !important;
-            border: none !important;
-            background: transparent !important;
-            padding: 0 !important;
+        .zone-action-link {
+            background: transparent;
+            border: none;
+            padding: 0;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
         }
-        .filter-panel .select2-container--default .select2-selection--multiple .select2-selection__choice__remove:hover {
-            color: #dc2626 !important;
-            background: transparent !important;
+        .zone-action-link:hover {
+            text-decoration: underline;
         }
-        .filter-panel .select2-container--default .select2-selection--multiple .select2-selection__clear {
-            position: absolute !important;
-            right: 5px !important;
-            top: 50% !important;
-            transform: translateY(-50%) !important;
-            margin: 0 !important;
-            color: #64748b !important;
-            font-size: 14px !important;
-            line-height: 1 !important;
-            background: #ffffff !important;
-            padding-left: 2px !important;
-            z-index: 2 !important;
+        .zone-menu-list {
+            max-height: 220px;
+            overflow-y: auto;
+            padding: 5px;
         }
-        .filter-panel .select2-container--default .select2-selection--multiple .select2-search--inline {
-            display: inline-flex !important;
-            align-items: center !important;
-            margin: 0 !important;
-            flex: 1 0 auto !important;
+        .zone-check-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 8px;
+            margin: 1px 0;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 500;
+            color: #334155;
+            cursor: pointer;
+            user-select: none;
+            transition: background-color 0.12s ease;
         }
-        .filter-panel .select2-container--default .select2-selection--multiple .select2-search--inline .select2-search__field {
-            margin: 0 !important;
-            padding: 0 2px !important;
-            height: 24px !important;
-            line-height: 24px !important;
-            font-size: 11.5px !important;
-            font-weight: 500 !important;
-            color: #0f172a !important;
-            min-width: 45px !important;
+        .zone-check-item:hover {
+            background-color: #f1f5f9;
         }
-        .filter-panel .select2-container--default .select2-selection--multiple .select2-search--inline .select2-search__field::placeholder {
-            color: #0f172a !important;
-            opacity: 1 !important;
+        .zone-check-item.is-checked {
+            background-color: #eff6ff;
+            color: #1d4ed8;
+            font-weight: 600;
         }
-        .select2-results__option[aria-selected=true] {
-            background-color: #eff6ff !important;
-            color: #1d4ed8 !important;
-            font-weight: 600 !important;
+        .zone-checkbox {
+            width: 15px;
+            height: 15px;
+            accent-color: #2563eb;
+            cursor: pointer;
+            flex-shrink: 0;
+            margin: 0;
+        }
+        .zone-check-name {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            flex: 1;
+        }
+        .zone-menu-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 6px 10px;
+            background-color: #f8fafc;
+            border-top: 1px solid #e2e8f0;
         }
         .select2-dropdown {
             border: 1px solid #cbd5e1 !important;
@@ -949,7 +1001,7 @@
                                         </div>
 
                                         {{-- Customer (flexible to fill remaining space) --}}
-                                        <div style="flex: 1 1 150px; min-width: 120px;">
+                                        <div style="flex: 1 1 180px; min-width: 140px;">
                                             <select class="form-select select2-customer" name="customer_id" id="filter_customer_id" style="width:100%;">
                                                 <option value="">All Customers</option>
                                                 @foreach ($customers as $c)
@@ -976,7 +1028,7 @@
                                             </select>
                                         </div>
 
-                                        {{-- Zone (Multi-Select) --}}
+                                        {{-- Zone (Checkbox Multi-Select Dropdown) --}}
                                         @php
                                             $rawZoneReq = request('zone_id');
                                             if (is_string($rawZoneReq) && str_contains($rawZoneReq, ',')) {
@@ -986,13 +1038,56 @@
                                                 array_map('strval', (array) $rawZoneReq),
                                                 fn($v) => $v !== '' && $v !== 'all'
                                             ));
+                                            $selectedZoneNames = $zones
+                                                ->filter(fn($z) => in_array((string) $z->id, $selectedZones, true))
+                                                ->pluck('zone')
+                                                ->values()
+                                                ->all();
                                         @endphp
-                                        <div style="flex: 0 1 165px; min-width: 130px;">
-                                            <select class="form-select select2-zones" name="zone_id[]" id="filter_zone_id" multiple="multiple" data-placeholder="All Zones" title="Zones (Select One or Multiple)" style="width:100%;">
-                                                @foreach($zones as $z)
-                                                    <option value="{{ $z->id }}" {{ in_array((string) $z->id, $selectedZones, true) ? 'selected' : '' }}>{{ $z->zone }}</option>
-                                                @endforeach
-                                            </select>
+                                        <div class="zone-multiselect-wrap" id="zoneDropdownWrapper">
+                                            <button type="button" class="zone-multiselect-btn {{ count($selectedZones) ? 'is-active' : '' }}" id="zoneDropdownBtn"
+                                                title="{{ count($selectedZoneNames) ? implode(', ', $selectedZoneNames) : 'All Zones' }}">
+                                                <span class="zone-btn-content" id="zoneDropdownLabel">
+                                                    @if(count($selectedZoneNames) === 0)
+                                                        <span class="zone-btn-text">All Zones</span>
+                                                    @elseif(count($selectedZoneNames) === 1)
+                                                        <span class="zone-btn-text">{{ $selectedZoneNames[0] }}</span>
+                                                    @else
+                                                        <span class="zone-count-pill">{{ count($selectedZoneNames) }}</span>
+                                                        <span class="zone-btn-text">{{ implode(', ', $selectedZoneNames) }}</span>
+                                                    @endif
+                                                </span>
+                                                <i class="fas fa-chevron-down text-secondary" style="font-size: 10px; flex-shrink: 0;"></i>
+                                            </button>
+
+                                            <div class="zone-multiselect-menu" id="zoneDropdownMenu">
+                                                <div class="zone-menu-header">
+                                                    <span class="fw-bold text-secondary text-uppercase" style="font-size: 10px; letter-spacing: 0.4px;">Select Zones</span>
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <button type="button" class="zone-action-link text-primary" id="btnZoneSelectAll">All</button>
+                                                        <span class="text-muted">&middot;</span>
+                                                        <button type="button" class="zone-action-link text-danger" id="btnZoneClearAll">Clear</button>
+                                                    </div>
+                                                </div>
+                                                <div class="zone-menu-list">
+                                                    @foreach($zones as $z)
+                                                        @php $isZoneChecked = in_array((string) $z->id, $selectedZones, true); @endphp
+                                                        <label class="zone-check-item {{ $isZoneChecked ? 'is-checked' : '' }}" title="{{ $z->zone }}">
+                                                            <input type="checkbox" class="zone-checkbox" name="zone_id[]" value="{{ $z->id }}"
+                                                                data-name="{{ $z->zone }}" {{ $isZoneChecked ? 'checked' : '' }}>
+                                                            <span class="zone-check-name">{{ $z->zone }}</span>
+                                                        </label>
+                                                    @endforeach
+                                                </div>
+                                                <div class="zone-menu-footer">
+                                                    <span class="text-muted" id="zoneMenuCount" style="font-size: 10.5px;">
+                                                        {{ count($selectedZones) > 0 ? count($selectedZones) . ' selected' : 'Showing all zones' }}
+                                                    </span>
+                                                    <button type="button" class="btn btn-primary btn-sm py-0 px-2" id="btnZoneDone" style="font-size: 10.5px; height: 22px; border-radius: 5px;">
+                                                        Done
+                                                    </button>
+                                                </div>
+                                            </div>
                                         </div>
 
                                         {{-- Reset & Search Buttons --}}
@@ -1051,16 +1146,6 @@
                 $('.select2-customer').select2({
                     placeholder: "All Customers",
                     allowClear: true,
-                    width: '100%'
-                });
-            }
-
-            // Initialize Select2 Multi-Select for Zones dropdown
-            if ($('.select2-zones').length > 0) {
-                $('.select2-zones').select2({
-                    placeholder: "All Zones",
-                    allowClear: true,
-                    closeOnSelect: false,
                     width: '100%'
                 });
             }
@@ -1164,7 +1249,7 @@
                             reference: $('#filter_reference').val(),
                             customer_id: $('#filter_customer_id').val(),
                             customer_type: $('#filter_customer_type').val(),
-                            zone_id: $('#filter_zone_id').val() || [],
+                            zone_id: $('.zone-checkbox:checked').map(function() { return $(this).val(); }).get(),
                             quick_filter: $('#quick_filter').val(),
                             status: currentStatus
                         };
@@ -1375,12 +1460,110 @@
                 applySalesFilter();
             });
 
-            // Debounced listener for multi-select Zones dropdown
-            $('#filter_zone_id').on('change', function() {
+            // Checkbox Multi-Select Dropdown Helpers & Events (Zones)
+            function updateZoneDropdownUI() {
+                const $checked = $('.zone-checkbox:checked');
+                const count = $checked.length;
+                const names = $checked.map(function() {
+                    return $(this).data('name');
+                }).get();
+
+                $('.zone-check-item').each(function() {
+                    $(this).toggleClass('is-checked', $(this).find('.zone-checkbox').is(':checked'));
+                });
+
+                const $btn = $('#zoneDropdownBtn');
+                const $label = $('#zoneDropdownLabel');
+                $label.empty();
+
+                if (count === 0) {
+                    $label.append($('<span class="zone-btn-text"></span>').text('All Zones'));
+                    $btn.removeClass('is-active').attr('title', 'All Zones');
+                    $('#zoneMenuCount').text('Showing all zones');
+                } else if (count === 1) {
+                    $label.append($('<span class="zone-btn-text"></span>').text(names[0]));
+                    $btn.addClass('is-active').attr('title', names[0]);
+                    $('#zoneMenuCount').text('1 selected');
+                } else {
+                    $label.append($('<span class="zone-count-pill"></span>').text(count));
+                    $label.append($('<span class="zone-btn-text"></span>').text(names.join(', ')));
+                    $btn.addClass('is-active').attr('title', names.join(', '));
+                    $('#zoneMenuCount').text(count + ' selected');
+                }
+            }
+
+            function closeZoneDropdown() {
+                $('#zoneDropdownMenu').hide();
+                $('#zoneDropdownBtn').removeClass('is-open');
+            }
+
+            $('#zoneDropdownBtn').on('click', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                const $menu = $('#zoneDropdownMenu');
+                const isOpen = $menu.is(':visible');
+                if (isOpen) {
+                    closeZoneDropdown();
+                } else {
+                    $menu.show();
+                    $(this).addClass('is-open');
+                }
+            });
+
+            // Keep dropdown open when interacting inside
+            $('#zoneDropdownMenu').on('click', function(e) {
+                e.stopPropagation();
+            });
+
+            // Close on outside click or Escape key
+            $(document).on('click', function(e) {
+                if (!$(e.target).closest('#zoneDropdownWrapper').length) {
+                    closeZoneDropdown();
+                }
+            });
+            $(document).on('keydown', function(e) {
+                if (e.key === 'Escape') {
+                    closeZoneDropdown();
+                }
+            });
+
+            function scheduleZoneFilter() {
                 clearTimeout(zoneFilterDebounce);
                 zoneFilterDebounce = setTimeout(function() {
+                    zoneFilterDebounce = null;
                     applySalesFilter();
                 }, 180);
+            }
+
+            // Individual zone checkbox toggle
+            $(document).on('change', '.zone-checkbox', function() {
+                updateZoneDropdownUI();
+                scheduleZoneFilter();
+            });
+
+            // Select All Zones / Clear All Zones inside menu
+            $('#btnZoneSelectAll').on('click', function(e) {
+                e.preventDefault();
+                $('.zone-checkbox').prop('checked', true);
+                updateZoneDropdownUI();
+                scheduleZoneFilter();
+            });
+
+            $('#btnZoneClearAll').on('click', function(e) {
+                e.preventDefault();
+                $('.zone-checkbox').prop('checked', false);
+                updateZoneDropdownUI();
+                scheduleZoneFilter();
+            });
+
+            $('#btnZoneDone').on('click', function(e) {
+                e.preventDefault();
+                closeZoneDropdown();
+                if (zoneFilterDebounce) {
+                    clearTimeout(zoneFilterDebounce);
+                    zoneFilterDebounce = null;
+                    applySalesFilter();
+                }
             });
 
             // Auto-filter on Date inputs change
@@ -1453,7 +1636,7 @@
                 return false;
             });
 
-            $(document).on('keypress', '#filterForm input', function(e) {
+            $(document).on('keypress', '#filterForm input:not([type="checkbox"])', function(e) {
                 if (e.which === 13) {
                     e.preventDefault();
                     applySalesFilter();
@@ -1465,6 +1648,7 @@
             $('#btnReset').on('click', function(e) {
                 e.preventDefault();
                 clearTimeout(zoneFilterDebounce);
+                zoneFilterDebounce = null;
 
                 // 1. Explicitly clear all filter inputs
                 $('#filter_from_date').val('');
@@ -1474,12 +1658,10 @@
                 $('#quick_filter').val('custom');
                 $('#filter_customer_type').val('');
 
-                // 2. Clear Select2 Zones & Customer Dropdowns cleanly
-                if ($('.select2-zones').length > 0) {
-                    $('.select2-zones').val(null).trigger('change.select2');
-                } else {
-                    $('#filter_zone_id').val([]);
-                }
+                // 2. Clear Checkbox Zones & Select2 Customer Dropdowns cleanly
+                $('.zone-checkbox').prop('checked', false);
+                updateZoneDropdownUI();
+                closeZoneDropdown();
                 if ($('.select2-customer').length > 0) {
                     $('.select2-customer').val('').trigger('change.select2');
                 }
