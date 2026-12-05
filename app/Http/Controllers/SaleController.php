@@ -560,22 +560,47 @@ class SaleController extends Controller
         }
         $startDate = $request->start_date ? $request->start_date : ($request->from_date ? $parseDate($request->from_date) : null);
         $endDate = $request->end_date ? $request->end_date : ($request->to_date ? $parseDate($request->to_date) : null);
-        if ($startDate && $endDate) {
-            $standaloneRetQuery->where(function($q) use ($startDate, $endDate) {
-                $q->whereBetween("return_date", [$startDate, $endDate])
-                  ->orWhereBetween("created_at", [$startDate . " 00:00:00", $endDate . " 23:59:59"]);
-            });
-        } elseif ($startDate) {
-            $standaloneRetQuery->where(function($q) use ($startDate) {
-                $q->where("return_date", ">=", $startDate)
-                  ->orWhere("created_at", ">=", $startDate . " 00:00:00");
-            });
-        } elseif ($endDate) {
-            $standaloneRetQuery->where(function($q) use ($endDate) {
-                $q->where("return_date", "<=", $endDate)
-                  ->orWhere("created_at", "<=", $endDate . " 23:59:59");
-            });
-        }
+
+        // Filter returns strictly by return_date when set; fall back to created_at only when return_date is NULL
+        $applyReturnDateFilter = function ($q, $colPrefix = '') use ($startDate, $endDate) {
+            $retCol = $colPrefix . 'return_date';
+            $crtCol = $colPrefix . 'created_at';
+
+            if ($startDate && $endDate) {
+                $q->where(function ($outer) use ($retCol, $crtCol, $startDate, $endDate) {
+                    $outer->where(function ($sub) use ($retCol, $startDate, $endDate) {
+                        $sub->whereNotNull($retCol)
+                            ->whereDate($retCol, '>=', $startDate)
+                            ->whereDate($retCol, '<=', $endDate);
+                    })->orWhere(function ($sub) use ($retCol, $crtCol, $startDate, $endDate) {
+                        $sub->whereNull($retCol)
+                            ->whereBetween($crtCol, [$startDate . " 00:00:00", $endDate . " 23:59:59"]);
+                    });
+                });
+            } elseif ($startDate) {
+                $q->where(function ($outer) use ($retCol, $crtCol, $startDate) {
+                    $outer->where(function ($sub) use ($retCol, $startDate) {
+                        $sub->whereNotNull($retCol)
+                            ->whereDate($retCol, '>=', $startDate);
+                    })->orWhere(function ($sub) use ($retCol, $crtCol, $startDate) {
+                        $sub->whereNull($retCol)
+                            ->where($crtCol, ">=", $startDate . " 00:00:00");
+                    });
+                });
+            } elseif ($endDate) {
+                $q->where(function ($outer) use ($retCol, $crtCol, $endDate) {
+                    $outer->where(function ($sub) use ($retCol, $endDate) {
+                        $sub->whereNotNull($retCol)
+                            ->whereDate($retCol, '<=', $endDate);
+                    })->orWhere(function ($sub) use ($retCol, $crtCol, $endDate) {
+                        $sub->whereNull($retCol)
+                            ->where($crtCol, "<=", $endDate . " 23:59:59");
+                    });
+                });
+            }
+        };
+
+        $applyReturnDateFilter($standaloneRetQuery);
         $standaloneReturns = $standaloneRetQuery->get();
         $standaloneReturnCogs = 0;
         foreach ($standaloneReturns as $sr) {
@@ -609,22 +634,7 @@ class SaleController extends Controller
             $cTypeCustIds = \App\Models\Customer::where('customer_type', $request->customer_type)->pluck('id')->toArray();
             $allReturnQuery->whereIn('sr.customer_id', $cTypeCustIds);
         }
-        if ($startDate && $endDate) {
-            $allReturnQuery->where(function($q) use ($startDate, $endDate) {
-                $q->whereBetween('sr.return_date', [$startDate, $endDate])
-                  ->orWhereBetween('sr.created_at', [$startDate . ' 00:00:00', $endDate . ' 23:59:59']);
-            });
-        } elseif ($startDate) {
-            $allReturnQuery->where(function($q) use ($startDate) {
-                $q->where('sr.return_date', '>=', $startDate)
-                  ->orWhere('sr.created_at', '>=', $startDate . ' 00:00:00');
-            });
-        } elseif ($endDate) {
-            $allReturnQuery->where(function($q) use ($endDate) {
-                $q->where('sr.return_date', '<=', $endDate)
-                  ->orWhere('sr.created_at', '<=', $endDate . ' 23:59:59');
-            });
-        }
+        $applyReturnDateFilter($allReturnQuery, 'sr.');
         $totalReturnPieces = (float) $allReturnQuery->sum('sri.qty');
         $totalReturnBonusPieces = (float) $allReturnQuery->sum('sri.bonus_qty');
         $grossSoldPieces = max(0, $totalItemsPieces - $totalBonusPieces);
