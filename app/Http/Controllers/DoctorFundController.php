@@ -21,6 +21,7 @@ class DoctorFundController extends Controller
     public function index(Request $request)
     {
         $zones = Zone::orderBy('zone', 'asc')->get();
+        $allDoctors = Customer::select('id', 'customer_name', 'zone')->orderBy('customer_name', 'asc')->get();
         $doctorsQuery = Customer::query();
         if ($request->filled('zone_id')) {
             $doctorsQuery->where('zone', $request->zone_id);
@@ -59,7 +60,13 @@ class DoctorFundController extends Controller
                   ->orWhere('reference_no', 'like', "%{$search}%")
                   ->orWhere('narration', 'like', "%{$search}%")
                   ->orWhere('bank_account_name', 'like', "%{$search}%")
-                  ->orWhere('purpose_tag', 'like', "%{$search}%");
+                  ->orWhere('purpose_tag', 'like', "%{$search}%")
+                  ->orWhereHas('customer', function ($cq) use ($search) {
+                      $cq->where('customer_name', 'like', "%{$search}%");
+                  })
+                  ->orWhereHas('zone', function ($zq) use ($search) {
+                      $zq->where('zone', 'like', "%{$search}%");
+                  });
             });
         }
 
@@ -85,7 +92,7 @@ class DoctorFundController extends Controller
         $totalInflow = $allTransactions->where('type', 'receiving')->sum('amount');
         $totalOutflow = $allTransactions->where('type', 'investment')->sum('amount');
         $netBalance = $totalInflow - $totalOutflow;
-        $totalDoctorsCount = $allTransactions->where('type', 'investment')->pluck('customer_id')->filter()->unique()->count();
+        $totalDoctorsCount = $allTransactions->pluck('customer_id')->filter()->unique()->count();
         $totalZonesCount = $allTransactions->pluck('zone_id')->filter()->unique()->count();
 
         // Zone-wise Summary
@@ -111,6 +118,7 @@ class DoctorFundController extends Controller
             'ledgerEntries',
             'zones',
             'doctors',
+            'allDoctors',
             'bankAccounts',
             'totalInflow',
             'totalOutflow',
@@ -126,15 +134,7 @@ class DoctorFundController extends Controller
      */
     public function createReceiving()
     {
-        $prefix = 'DF-REC-' . date('Ym') . '-';
-        $lastTx = DoctorFundTransaction::where('voucher_no', 'like', "{$prefix}%")
-            ->orderBy('id', 'desc')
-            ->first();
-        $nextSeq = 1;
-        if ($lastTx && preg_match('/(\d+)$/', $lastTx->voucher_no, $matches)) {
-            $nextSeq = intval($matches[1]) + 1;
-        }
-        $nextVoucherNo = $prefix . str_pad($nextSeq, 4, '0', STR_PAD_LEFT);
+        $nextVoucherNo = $this->generateUniqueVoucherNo('DF-REC', date('Y-m-d'), false);
 
         $zones = Zone::orderBy('zone', 'asc')->get();
         $doctors = Customer::orderBy('customer_name', 'asc')->get();
@@ -187,32 +187,13 @@ class DoctorFundController extends Controller
             'attachment'        => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
         ]);
 
+        $attachmentPath = null;
         try {
             DB::beginTransaction();
 
-            $prefix = 'DF-REC-' . date('Ym', strtotime($request->transaction_date)) . '-';
-            $lastTx = DoctorFundTransaction::where('voucher_no', 'like', "{$prefix}%")
-                ->orderBy('id', 'desc')
-                ->first();
-            $nextSeq = 1;
-            if ($lastTx && preg_match('/(\d+)$/', $lastTx->voucher_no, $matches)) {
-                $nextSeq = intval($matches[1]) + 1;
-            }
-            $voucherNo = $prefix . str_pad($nextSeq, 4, '0', STR_PAD_LEFT);
-
-            // Handle file upload
-            $attachmentPath = null;
-            $attachmentName = null;
-            $attachmentMime = null;
-
-            if ($request->hasFile('attachment')) {
-                $file = $request->file('attachment');
-                if ($file->isValid()) {
-                    $attachmentName = $file->getClientOriginalName();
-                    $attachmentMime = $file->getClientMimeType();
-                    $attachmentPath = $file->store('doctor_funds/' . date('Y/m'), 'public');
-                }
-            }
+            $voucherNo = $this->generateUniqueVoucherNo('DF-REC', $request->transaction_date, true);
+            $uploaded = $this->storeUploadedAttachment($request);
+            $attachmentPath = $uploaded['path'];
 
             $defaultAccount = \App\Models\Setting::get('doctor_fund_account_name', 'SHAHZAIB RANA') ?: 'SHAHZAIB RANA';
             DoctorFundTransaction::create([
@@ -228,8 +209,8 @@ class DoctorFundController extends Controller
                 'reference_no'      => $request->reference_no,
                 'purpose_tag'       => $request->purpose_tag ?: 'Distributor Sales Collection',
                 'attachment'        => $attachmentPath,
-                'attachment_name'   => $attachmentName,
-                'attachment_mime'   => $attachmentMime,
+                'attachment_name'   => $uploaded['name'],
+                'attachment_mime'   => $uploaded['mime'],
                 'narration'         => $request->narration,
                 'created_by'        => auth()->id(),
             ]);
@@ -240,6 +221,9 @@ class DoctorFundController extends Controller
                 ->with('success', "Fund Receiving Voucher [{$voucherNo}] recorded successfully!");
         } catch (\Exception $e) {
             DB::rollBack();
+            if ($attachmentPath && Storage::disk('public')->exists($attachmentPath)) {
+                Storage::disk('public')->delete($attachmentPath);
+            }
             Log::error('Doctor Fund Receiving Error: ' . $e->getMessage());
             return redirect()->back()
                 ->withInput()
@@ -252,15 +236,7 @@ class DoctorFundController extends Controller
      */
     public function createInvestment()
     {
-        $prefix = 'DF-INV-' . date('Ym') . '-';
-        $lastTx = DoctorFundTransaction::where('voucher_no', 'like', "{$prefix}%")
-            ->orderBy('id', 'desc')
-            ->first();
-        $nextSeq = 1;
-        if ($lastTx && preg_match('/(\d+)$/', $lastTx->voucher_no, $matches)) {
-            $nextSeq = intval($matches[1]) + 1;
-        }
-        $nextVoucherNo = $prefix . str_pad($nextSeq, 4, '0', STR_PAD_LEFT);
+        $nextVoucherNo = $this->generateUniqueVoucherNo('DF-INV', date('Y-m-d'), false);
 
         $zones = Zone::orderBy('zone', 'asc')->get();
         $doctors = Customer::orderBy('customer_name', 'asc')->get();
@@ -313,32 +289,13 @@ class DoctorFundController extends Controller
             'attachment'        => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
         ]);
 
+        $attachmentPath = null;
         try {
             DB::beginTransaction();
 
-            $prefix = 'DF-INV-' . date('Ym', strtotime($request->transaction_date)) . '-';
-            $lastTx = DoctorFundTransaction::where('voucher_no', 'like', "{$prefix}%")
-                ->orderBy('id', 'desc')
-                ->first();
-            $nextSeq = 1;
-            if ($lastTx && preg_match('/(\d+)$/', $lastTx->voucher_no, $matches)) {
-                $nextSeq = intval($matches[1]) + 1;
-            }
-            $voucherNo = $prefix . str_pad($nextSeq, 4, '0', STR_PAD_LEFT);
-
-            // Handle file upload
-            $attachmentPath = null;
-            $attachmentName = null;
-            $attachmentMime = null;
-
-            if ($request->hasFile('attachment')) {
-                $file = $request->file('attachment');
-                if ($file->isValid()) {
-                    $attachmentName = $file->getClientOriginalName();
-                    $attachmentMime = $file->getClientMimeType();
-                    $attachmentPath = $file->store('doctor_funds/' . date('Y/m'), 'public');
-                }
-            }
+            $voucherNo = $this->generateUniqueVoucherNo('DF-INV', $request->transaction_date, true);
+            $uploaded = $this->storeUploadedAttachment($request);
+            $attachmentPath = $uploaded['path'];
 
             $defaultAccount = \App\Models\Setting::get('doctor_fund_account_name', 'SHAHZAIB RANA') ?: 'SHAHZAIB RANA';
             DoctorFundTransaction::create([
@@ -354,8 +311,8 @@ class DoctorFundController extends Controller
                 'reference_no'      => $request->reference_no,
                 'purpose_tag'       => $request->purpose_tag,
                 'attachment'        => $attachmentPath,
-                'attachment_name'   => $attachmentName,
-                'attachment_mime'   => $attachmentMime,
+                'attachment_name'   => $uploaded['name'],
+                'attachment_mime'   => $uploaded['mime'],
                 'narration'         => $request->narration,
                 'created_by'        => auth()->id(),
             ]);
@@ -366,11 +323,69 @@ class DoctorFundController extends Controller
                 ->with('success', "Doctor Investment Voucher [{$voucherNo}] recorded successfully!");
         } catch (\Exception $e) {
             DB::rollBack();
+            if ($attachmentPath && Storage::disk('public')->exists($attachmentPath)) {
+                Storage::disk('public')->delete($attachmentPath);
+            }
             Log::error('Doctor Fund Investment Error: ' . $e->getMessage());
             return redirect()->back()
                 ->withInput()
                 ->with('error', 'Error saving investment voucher: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Generate a collision-safe monthly sequential voucher number.
+     */
+    private function generateUniqueVoucherNo(string $typePrefix, string $transactionDate, bool $lock = false): string
+    {
+        $prefix = $typePrefix . '-' . date('Ym', strtotime($transactionDate)) . '-';
+        $query = DoctorFundTransaction::where('voucher_no', 'like', "{$prefix}%");
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+        $existingVouchers = $query->pluck('voucher_no');
+
+        $maxSeq = 0;
+        foreach ($existingVouchers as $voucher) {
+            if (preg_match('/(\d+)$/', (string) $voucher, $matches)) {
+                $maxSeq = max($maxSeq, (int) $matches[1]);
+            }
+        }
+
+        $nextSeq = $maxSeq + 1;
+        do {
+            $candidate = $prefix . str_pad($nextSeq, 4, '0', STR_PAD_LEFT);
+            $nextSeq++;
+            $existsQuery = DoctorFundTransaction::where('voucher_no', $candidate);
+            if ($lock) {
+                $existsQuery->lockForUpdate();
+            }
+        } while ($existsQuery->exists());
+
+        return $candidate;
+    }
+
+    /**
+     * Persist optional Doctor Fund attachment file on the public disk.
+     *
+     * @return array{path: ?string, name: ?string, mime: ?string}
+     */
+    private function storeUploadedAttachment(Request $request): array
+    {
+        if (! $request->hasFile('attachment')) {
+            return ['path' => null, 'name' => null, 'mime' => null];
+        }
+
+        $file = $request->file('attachment');
+        if (! $file->isValid()) {
+            return ['path' => null, 'name' => null, 'mime' => null];
+        }
+
+        return [
+            'name' => $file->getClientOriginalName(),
+            'mime' => $file->getClientMimeType(),
+            'path' => $file->store('doctor_funds/' . date('Y/m'), 'public'),
+        ];
     }
 
     /**
@@ -410,41 +425,45 @@ class DoctorFundController extends Controller
     {
         $balanceService = app(BalanceService::class);
 
-        // Pre-fetch all receivings grouped by customer_id for this zone
-        $fundReceivingsByCustomer = DoctorFundTransaction::where('type', 'receiving')
-            ->where('zone_id', $zoneId)
-            ->whereNotNull('customer_id')
-            ->groupBy('customer_id')
-            ->select('customer_id', DB::raw('SUM(amount) as total_received'))
-            ->pluck('total_received', 'customer_id')
-            ->toArray();
-
-        $doctors = Customer::where('zone', $zoneId)
-            ->select('id', 'customer_name', 'mobile')
+        $doctorModels = Customer::where('zone', $zoneId)
             ->orderBy('customer_name', 'asc')
-            ->get()
-            ->map(function ($doc) use ($balanceService, $fundReceivingsByCustomer) {
-                $rawBal = (float) $balanceService->getCustomerBalance($doc->id);
-                $alreadyReceived = isset($fundReceivingsByCustomer[$doc->id]) ? (float) $fundReceivingsByCustomer[$doc->id] : 0.0;
-                $netBal = $rawBal - $alreadyReceived;
+            ->get();
 
-                $lbl = $netBal >= 0 ? 'Dr' : 'Cr';
-                $balFormatted = number_format(abs($netBal), 2) . ' ' . $lbl;
-                
-                return [
-                    'id'               => $doc->id,
-                    'customer_name'    => $doc->customer_name,
-                    'mobile'           => $doc->mobile,
-                    'raw_balance'      => $rawBal,
-                    'already_received' => $alreadyReceived,
-                    'already_received_formatted' => number_format($alreadyReceived, 2),
-                    'raw_formatted'    => number_format(abs($rawBal), 2) . ' ' . ($rawBal >= 0 ? 'Dr' : 'Cr'),
-                    'balance'          => $netBal,
-                    'balance_label'    => $lbl,
-                    'balance_formatted'=> $balFormatted,
-                    'text'             => $doc->customer_name . " (Bal: {$balFormatted})"
-                ];
-            });
+        $doctorIds = $doctorModels->pluck('id')->all();
+        $rawBalancesByCustomer = $balanceService->getCustomerBalancesBatch($doctorModels);
+
+        // Sum all receivings recorded for these doctors (matching single-doctor getCustomerBalance)
+        $fundReceivingsByCustomer = ! empty($doctorIds)
+            ? DoctorFundTransaction::where('type', 'receiving')
+                ->whereIn('customer_id', $doctorIds)
+                ->groupBy('customer_id')
+                ->select('customer_id', DB::raw('SUM(amount) as total_received'))
+                ->pluck('total_received', 'customer_id')
+                ->toArray()
+            : [];
+
+        $doctors = $doctorModels->map(function ($doc) use ($rawBalancesByCustomer, $fundReceivingsByCustomer) {
+            $rawBal = (float) ($rawBalancesByCustomer[$doc->id] ?? 0.0);
+            $alreadyReceived = isset($fundReceivingsByCustomer[$doc->id]) ? (float) $fundReceivingsByCustomer[$doc->id] : 0.0;
+            $netBal = $rawBal - $alreadyReceived;
+
+            $lbl = $netBal >= 0 ? 'Dr' : 'Cr';
+            $balFormatted = number_format(abs($netBal), 2) . ' ' . $lbl;
+
+            return [
+                'id'                         => $doc->id,
+                'customer_name'              => $doc->customer_name,
+                'mobile'                     => $doc->mobile,
+                'raw_balance'                => $rawBal,
+                'already_received'           => $alreadyReceived,
+                'already_received_formatted' => number_format($alreadyReceived, 2),
+                'raw_formatted'              => number_format(abs($rawBal), 2) . ' ' . ($rawBal >= 0 ? 'Dr' : 'Cr'),
+                'balance'                    => $netBal,
+                'balance_label'              => $lbl,
+                'balance_formatted'          => $balFormatted,
+                'text'                       => $doc->customer_name . " (Bal: {$balFormatted})",
+            ];
+        });
 
         // Zone total net balance (Sum of all customer balances in zone minus zone fund receivings)
         $zoneTotalRaw = (float) $doctors->sum('raw_balance');
@@ -523,14 +542,15 @@ class DoctorFundController extends Controller
     {
         try {
             $tx = DoctorFundTransaction::findOrFail($id);
-
-            // Delete attachment if exists
-            if ($tx->attachment && Storage::disk('public')->exists($tx->attachment)) {
-                Storage::disk('public')->delete($tx->attachment);
-            }
-
+            $attachmentPath = $tx->attachment;
             $voucherNo = $tx->voucher_no;
+
             $tx->delete();
+
+            // Remove attachment after database delete commits
+            if ($attachmentPath && Storage::disk('public')->exists($attachmentPath)) {
+                Storage::disk('public')->delete($attachmentPath);
+            }
 
             return redirect()->route('doctor-funds.index')
                 ->with('success', "Transaction [{$voucherNo}] deleted successfully.");

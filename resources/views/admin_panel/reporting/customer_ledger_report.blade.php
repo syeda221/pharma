@@ -380,25 +380,40 @@
                 $('.select2').select2({ width: '100%' });
             }
 
-            let allCustomers = $('.customerSelect option').clone();
+            let allCustomers = $('#customer_id_desk option').clone();
+            let isSyncingFilters = false;
 
             // Sync Inputs between Desktop & Mobile
             $('.startDateInput').on('change', function() { $('.startDateInput').val($(this).val()); });
             $('.endDateInput').on('change', function() { $('.endDateInput').val($(this).val()); });
             $('.zoneSelect').on('change', function() {
+                if (isSyncingFilters) return;
+                isSyncingFilters = true;
                 let selectedZone = $(this).val();
-                $('.zoneSelect').val(selectedZone);
+                $('.zoneSelect').val(selectedZone).trigger('change.select2');
 
-                $('.customerSelect').empty();
-                allCustomers.each(function() {
-                    let optionZone = $(this).attr('data-zone');
-                    if ($(this).val() === 'all' || selectedZone === "" || optionZone == selectedZone) {
-                        $('.customerSelect').append($(this).clone());
-                    }
+                $('.customerSelect').each(function() {
+                    let $sel = $(this);
+                    $sel.empty();
+                    allCustomers.each(function() {
+                        let optionZone = $(this).attr('data-zone');
+                        if ($(this).val() === 'all' || selectedZone === "" || optionZone == selectedZone) {
+                            $sel.append($(this).clone());
+                        }
+                    });
+                    $sel.val('all').trigger('change.select2');
                 });
-                $('.customerSelect').val('all').trigger('change.select2');
+                isSyncingFilters = false;
+                loadLedger();
             });
-            $('.customerSelect').on('change', function() { $('.customerSelect').val($(this).val()); });
+            $('.customerSelect').on('change', function() {
+                if (isSyncingFilters) return;
+                isSyncingFilters = true;
+                let val = $(this).val();
+                $('.customerSelect').val(val).trigger('change.select2');
+                isSyncingFilters = false;
+                loadLedger();
+            });
             $('.quickFilterSelect').on('change', function() {
                 let val = $(this).val();
                 $('.quickFilterSelect').val(val);
@@ -431,6 +446,8 @@
                 loadLedger();
             });
 
+            let ledgerXhr = null;
+
             // Auto-load ledger on page load
             loadLedger();
 
@@ -439,17 +456,30 @@
             });
 
             $('.btnResetTrigger').on('click', function() {
+                isSyncingFilters = true;
                 $('.startDateInput').val('2000-01-01');
                 $('.endDateInput').val('{{ date("Y-m-d") }}');
-                $('.zoneSelect').val('').trigger('change');
-                $('.customerSelect').val('all').trigger('change');
+                $('.zoneSelect').val('').trigger('change.select2');
+                $('.customerSelect').each(function() {
+                    let $sel = $(this);
+                    $sel.empty();
+                    allCustomers.each(function() {
+                        $sel.append($(this).clone());
+                    });
+                    $sel.val('all').trigger('change.select2');
+                });
                 $('.quickFilterSelect').val('custom');
+                isSyncingFilters = false;
                 loadLedger();
             });
 
             $('.btnPrintReport').on('click', () => window.print());
 
             function loadLedger() {
+                if (ledgerXhr && ledgerXhr.readyState !== 4) {
+                    ledgerXhr.abort();
+                }
+
                 let zid = $(".zoneSelect").val();
                 let cid = $(".customerSelect").val();
                 let start = $(".startDateInput").val() || '2000-01-01';
@@ -458,7 +488,7 @@
                 $("#loader").show();
                 $("#ledgerBox").hide();
 
-                $.get("{{ route('report.customer.ledger.fetch') }}", {
+                ledgerXhr = $.get("{{ route('report.customer.ledger.fetch') }}", {
                     zone_id: zid,
                     customer_id: cid || 'all',
                     start_date: start,
@@ -592,7 +622,8 @@
                     $('#pillTotalDebit, #mobPillTotalDebit').text(formattedDebit);
                     $('#pillTotalCredit, #mobPillTotalCredit').text(formattedCredit);
                     $('#pillClosingBalance, #mobPillClosingBalance').text(formattedClosing);
-                }).fail(function() {
+                }).fail(function(xhr, textStatus) {
+                    if (textStatus === 'abort') return;
                     $("#loader").hide();
                     alert("Error loading report data.");
                 });
@@ -600,8 +631,12 @@
 
             function formatDisplayDate(dateStr) {
                 if (!dateStr) return '-';
-                let d = new Date(dateStr);
+                let m = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
                 let months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+                if (m) {
+                    return m[3] + '-' + months[parseInt(m[2], 10) - 1] + '-' + m[1];
+                }
+                let d = new Date(dateStr);
                 return d.getDate().toString().padStart(2, '0') + '-' + months[d.getMonth()] + '-' + d.getFullYear();
             }
         });

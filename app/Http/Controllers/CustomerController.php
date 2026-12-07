@@ -194,7 +194,7 @@ class CustomerController extends Controller
             $balanceService = app(\App\Services\BalanceService::class);
             $journalService = app(\App\Services\JournalEntryService::class);
             $arId = $balanceService->getAccountsReceivableId();
-            $entryDate = $customer->created_at ? $customer->created_at->format('Y-m-d') : now()->format('Y-m-d');
+            $entryDate = '1999-12-31';
 
             // 1. Find existing Opening Balance Journal Entry
             $obJournal = JournalEntry::where(function ($q) use ($customer) {

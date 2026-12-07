@@ -378,7 +378,7 @@
                             <select name="customer_id" id="filter_customer_id" class="form-control select2" style="border-radius: 8px;">
                                 <option value="">-- All Doctors --</option>
                                 @foreach($doctors as $doc)
-                                    <option value="{{ $doc->id }}" {{ request('customer_id') == $doc->id ? 'selected' : '' }}>
+                                    <option value="{{ $doc->id }}" data-zone="{{ $doc->zone }}" {{ request('customer_id') == $doc->id ? 'selected' : '' }}>
                                         {{ $doc->customer_name }}
                                     </option>
                                 @endforeach
@@ -742,6 +742,18 @@
 @push('scripts')
 <script>
     $(document).ready(function() {
+        function escapeHtml(str) {
+            if (str === null || str === undefined) {
+                return '';
+            }
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         if (typeof $.fn.select2 !== 'undefined') {
             $('.select2').select2({
                 placeholder: "Select an option",
@@ -750,6 +762,34 @@
             });
         }
 
+        var filterAllDoctors = @json($allDoctors->map(fn($d) => ['id' => $d->id, 'name' => $d->customer_name, 'zone' => $d->zone]));
+
+        $('#filter_zone_id').on('change', function() {
+            var zoneId = $(this).val();
+            var $docSelect = $('#filter_customer_id');
+            var prevDocId = $docSelect.val();
+
+            $docSelect.empty().append('<option value="">-- All Doctors --</option>');
+            var keptPrevious = false;
+
+            $.each(filterAllDoctors, function(idx, doc) {
+                if (!zoneId || String(doc.zone) === String(zoneId)) {
+                    var selected = (prevDocId && String(doc.id) === String(prevDocId)) ? 'selected' : '';
+                    if (selected) {
+                        keptPrevious = true;
+                    }
+                    $docSelect.append('<option value="' + escapeHtml(doc.id) + '" data-zone="' + escapeHtml(doc.zone || '') + '" ' + selected + '>' + escapeHtml(doc.name) + '</option>');
+                }
+            });
+
+            if (!keptPrevious) {
+                $docSelect.val('');
+            }
+            if (typeof $.fn.select2 !== 'undefined') {
+                $docSelect.trigger('change.select2');
+            }
+        });
+
         // View Attachment Slip Preview Modal
         $(document).on('click', '.btn-view-attachment', function(e) {
             e.preventDefault();
@@ -757,20 +797,20 @@
             var title = $(this).data('title') || 'Attachment Preview';
             var isPdf = $(this).data('is-pdf') == '1';
 
-            $('#modalViewAttachmentTitle').html('<i class="fas fa-paperclip mr-2 text-primary"></i> Attachment: ' + title);
+            $('#modalViewAttachmentTitle').html('<i class="fas fa-paperclip mr-2 text-primary"></i> Attachment: ' + escapeHtml(title));
             $('#btnDownloadAttachment').attr('href', url);
             $('#btnOpenNewTabAttachment').attr('href', url);
 
             if (isPdf) {
                 $('#attachmentModalBody').html(`
                     <div class="w-100 text-center">
-                        <iframe src="${url}" style="width:100%; height:600px; border:1px solid #cbd5e1; border-radius:10px;"></iframe>
+                        <iframe src="${escapeHtml(url)}" style="width:100%; height:600px; border:1px solid #cbd5e1; border-radius:10px;"></iframe>
                     </div>
                 `);
             } else {
                 $('#attachmentModalBody').html(`
                     <div class="w-100 text-center">
-                        <img src="${url}" class="img-fluid rounded border shadow-sm" style="max-height: 600px; max-width: 100%; object-fit: contain;" alt="Attachment Document">
+                        <img src="${escapeHtml(url)}" class="img-fluid rounded border shadow-sm" style="max-height: 600px; max-width: 100%; object-fit: contain;" alt="Attachment Document">
                     </div>
                 `);
             }
@@ -797,18 +837,18 @@
                     var html = `
                         <div class="table-responsive">
                             <table class="table table-bordered mb-0">
-                                <tr><th style="width: 40%; background: #f8fafc;">Voucher No</th><td class="font-weight-bold text-dark">${res.voucher_no}</td></tr>
+                                <tr><th style="width: 40%; background: #f8fafc;">Voucher No</th><td class="font-weight-bold text-dark">${escapeHtml(res.voucher_no)}</td></tr>
                                 <tr><th style="background: #f8fafc;">Transaction Type</th><td>${typeBadge}</td></tr>
-                                <tr><th style="background: #f8fafc;">Date</th><td>${res.transaction_date}</td></tr>
-                                <tr><th style="background: #f8fafc;">Amount</th><td class="font-weight-bold ${res.type === 'receiving' ? 'text-success' : 'text-danger'}" style="font-size: 16px;">PKR ${res.amount}</td></tr>
-                                <tr><th style="background: #f8fafc;">Distributor (Zone)</th><td class="font-weight-bold">${res.zone}</td></tr>
-                                <tr><th style="background: #f8fafc;">Doctor</th><td>${res.customer}</td></tr>
-                                <tr><th style="background: #f8fafc;">Dedicated Account</th><td>${res.bank_account_name}</td></tr>
-                                <tr><th style="background: #f8fafc;">Payment Method</th><td>${res.payment_method}</td></tr>
-                                <tr><th style="background: #f8fafc;">Reference No</th><td>${res.reference_no}</td></tr>
-                                <tr><th style="background: #f8fafc;">Purpose Tag</th><td><span class="badge badge-info">${res.purpose_tag}</span></td></tr>
-                                <tr><th style="background: #f8fafc;">Remarks / Notes</th><td>${res.narration}</td></tr>
-                                <tr><th style="background: #f8fafc;">Recorded By</th><td>${res.created_by}</td></tr>
+                                <tr><th style="background: #f8fafc;">Date</th><td>${escapeHtml(res.transaction_date)}</td></tr>
+                                <tr><th style="background: #f8fafc;">Amount</th><td class="font-weight-bold ${res.type === 'receiving' ? 'text-success' : 'text-danger'}" style="font-size: 16px;">PKR ${escapeHtml(res.amount)}</td></tr>
+                                <tr><th style="background: #f8fafc;">Distributor (Zone)</th><td class="font-weight-bold">${escapeHtml(res.zone)}</td></tr>
+                                <tr><th style="background: #f8fafc;">Doctor</th><td>${escapeHtml(res.customer)}</td></tr>
+                                <tr><th style="background: #f8fafc;">Dedicated Account</th><td>${escapeHtml(res.bank_account_name)}</td></tr>
+                                <tr><th style="background: #f8fafc;">Payment Method</th><td>${escapeHtml(res.payment_method)}</td></tr>
+                                <tr><th style="background: #f8fafc;">Reference No</th><td>${escapeHtml(res.reference_no)}</td></tr>
+                                <tr><th style="background: #f8fafc;">Purpose Tag</th><td><span class="badge badge-info">${escapeHtml(res.purpose_tag)}</span></td></tr>
+                                <tr><th style="background: #f8fafc;">Remarks / Notes</th><td>${escapeHtml(res.narration)}</td></tr>
+                                <tr><th style="background: #f8fafc;">Recorded By</th><td>${escapeHtml(res.created_by)}</td></tr>
                             </table>
                         </div>
                     `;
@@ -816,7 +856,7 @@
                     if (res.attachment_url) {
                         html += `
                             <div class="mt-3 text-center">
-                                <a href="${res.attachment_url}" target="_blank" class="btn btn-sm btn-outline-primary px-3" style="border-radius: 6px;">
+                                <a href="${escapeHtml(res.attachment_url)}" target="_blank" class="btn btn-sm btn-outline-primary px-3" style="border-radius: 6px;">
                                     <i class="fas fa-paperclip mr-1"></i> View Attachment Document
                                 </a>
                             </div>

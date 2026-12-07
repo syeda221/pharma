@@ -638,9 +638,9 @@ Route::prefix('doctor-funds')->middleware('auth')->name('doctor-funds.')->group(
     Route::post('/investment', [\App\Http\Controllers\DoctorFundController::class, 'storeInvestment'])->name('investment.store')->middleware('permission:doctor.funds.create');
     Route::get('/details/{id}', [\App\Http\Controllers\DoctorFundController::class, 'show'])->name('show')->middleware('permission:doctor.funds.view');
     Route::delete('/{id}', [\App\Http\Controllers\DoctorFundController::class, 'destroy'])->name('destroy')->middleware('permission:doctor.funds.delete');
-    Route::get('/doctors-by-zone/{zoneId}', [\App\Http\Controllers\DoctorFundController::class, 'getDoctorsByZone'])->name('doctors.by.zone');
-    Route::get('/customer-balance/{customerId}', [\App\Http\Controllers\DoctorFundController::class, 'getCustomerBalance'])->name('customer.balance');
-    Route::post('/settings', [\App\Http\Controllers\DoctorFundController::class, 'saveSettings'])->name('settings.save');
+    Route::get('/doctors-by-zone/{zoneId}', [\App\Http\Controllers\DoctorFundController::class, 'getDoctorsByZone'])->name('doctors.by.zone')->middleware('permission:doctor.funds.view|doctor.funds.create');
+    Route::get('/customer-balance/{customerId}', [\App\Http\Controllers\DoctorFundController::class, 'getCustomerBalance'])->name('customer.balance')->middleware('permission:doctor.funds.view|doctor.funds.create');
+    Route::post('/settings', [\App\Http\Controllers\DoctorFundController::class, 'saveSettings'])->name('settings.save')->middleware('permission:doctor.funds.create');
 });
 
 // Storage Symlink Helper Route (for Live / cPanel environments)
@@ -692,8 +692,20 @@ Route::get('/setup-storage-link', function () {
 
 // Universal File Serving Route for /storage/ (Guarantees image & slip loading on live cPanel/shared hosting)
 Route::get('/storage/{path}', function ($path) {
-    $filePath = storage_path('app/public/' . $path);
-    if (!file_exists($filePath)) {
+    $baseDir = realpath(storage_path('app/public'));
+    if (!$baseDir) {
+        abort(404, 'File not found');
+    }
+    $cleanPath = str_replace("\0", '', ltrim((string) $path, '/\\'));
+    $filePath = realpath($baseDir . DIRECTORY_SEPARATOR . $cleanPath);
+    $normalizedBase = rtrim(str_replace('\\', '/', $baseDir), '/') . '/';
+    $normalizedFile = $filePath ? str_replace('\\', '/', $filePath) : '';
+    $isInsideBase = $filePath && is_file($filePath) && (
+        DIRECTORY_SEPARATOR === '\\'
+            ? str_starts_with(strtolower($normalizedFile), strtolower($normalizedBase))
+            : str_starts_with($normalizedFile, $normalizedBase)
+    );
+    if (!$isInsideBase) {
         abort(404, 'File not found');
     }
     

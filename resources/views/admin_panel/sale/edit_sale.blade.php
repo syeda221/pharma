@@ -576,7 +576,7 @@
                 <input type="hidden" name="cash" value="{{ $sale->cash ?? 0 }}">
                 <input type="hidden" id="totalBalance" value="{{ $sale->total_net ?? 0 }}">
                 <input type="hidden" name="discountPercent" id="discountPercent" value="{{ $sale->discount_percentage ?? 0 }}">
-                <input type="hidden" name="total_extra_cost" id="discountAmount" value="0">
+                <input type="hidden" name="total_extra_cost" id="discountAmount" value="{{ $sale->total_extradiscount ?? 0 }}">
                 <input type="hidden" name="discount_tier" id="selectedDiscountTier" value="{{ $sale->discount_tier ?? 'doctor' }}">
 
                 {{-- TOP HEADER BAR --}}

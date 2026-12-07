@@ -131,7 +131,9 @@ class TransactionService
                     ->orderBy('id', 'desc')
                     ->first();
 
-                $prevBal = $lastEntry ? $lastEntry->closing_balance : 0;
+                $prevBal = $lastEntry
+                    ? (float) $lastEntry->closing_balance
+                    : (float) (\Illuminate\Support\Facades\DB::table('customers')->where('id', $sale->customer_id)->value('previous_balance') ?? 0);
                 $newBal = $prevBal - $netPaid;
 
                 \Log::info("Legacy Ledger (Receipt): Customer #{$sale->customer_id}. Prev: {$prevBal} - Paid: {$netPaid} = New: {$newBal}");
@@ -145,11 +147,12 @@ class TransactionService
                     'opening_balance' => 0,
                 ]);
 
-                $cust = \App\Models\Customer::find($sale->customer_id);
-                if ($cust) {
-                    $cust->previous_balance = $newBal;
-                    $cust->save();
-                }
+                \Illuminate\Support\Facades\DB::table('customers')
+                    ->where('id', $sale->customer_id)
+                    ->update([
+                        'previous_balance' => $newBal,
+                        'updated_at' => now(),
+                    ]);
             }
 
             \Log::info("TransactionService: V2 Receipt Created: {$voucher->voucher_no} for net amount $netPaid (Received: $totalReceived, Change: $changeAmount)");

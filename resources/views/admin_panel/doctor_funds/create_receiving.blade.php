@@ -245,6 +245,20 @@
                 </div>
             @endif
 
+            @if($errors->any())
+                <div class="alert alert-danger alert-dismissible fade show mb-4" role="alert" style="border-radius: 10px; background-color: #fff1f2; color: #9f1239; border: 1px solid #fecdd3;">
+                    <strong><i class="bi bi-exclamation-triangle-fill me-2"></i> Validation Error:</strong>
+                    <ul class="mb-0 mt-1 pl-3">
+                        @foreach($errors->all() as $err)
+                            <li>{{ $err }}</li>
+                        @endforeach
+                    </ul>
+                    <button type="button" class="close" data-dismiss="alert" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+            @endif
+
             
                     {{-- ⚙ Account Settings (Collapsible) --}}
                     <div class="d-flex justify-content-end mb-2">
@@ -303,7 +317,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="rv-label">Receipt Date <span class="text-danger">*</span></label>
-                            <input type="date" name="transaction_date" class="rv-input" value="{{ date('Y-m-d') }}" required>
+                            <input type="date" name="transaction_date" class="rv-input" value="{{ old('transaction_date', date('Y-m-d')) }}" required>
                         </div>
                         <div class="col-md-3">
                             <label class="rv-label d-flex justify-content-between align-items-center">
@@ -317,18 +331,18 @@
                                 <input type="text" name="bank_account_name" id="bank_account_name" class="rv-input"
                                     value="{{ $fundAccountName ?: 'SHAHZAIB RANA' }}" readonly
                                     style="background-color: #f8fafc !important; cursor: not-allowed; font-weight: 700; color: #0f172a; padding-left: 38px;"
-                                    title="Doctor Fund Dedicated Account (Locked: SHAHZAIB RANA)">
+                                    title="Doctor Fund Dedicated Account (Locked: {{ $fundAccountName ?: 'SHAHZAIB RANA' }})">
                             </div>
                             <small class="text-muted" style="font-size: 11px;">
-                                <i class="bi bi-shield-check text-success"></i> Fixed Account (SHAHZAIB RANA)
+                                <i class="bi bi-shield-check text-success"></i> Fixed Account ({{ $fundAccountName ?: 'SHAHZAIB RANA' }})
                             </small>
                         </div>
                         <div class="col-md-3">
                             <label class="rv-label">Payment Mode <span class="text-danger">*</span></label>
                             <select name="payment_method" class="rv-input" required id="payment_method">
-                                <option value="Bank Transfer">Bank Transfer / Online</option>
-                                <option value="Cash">Cash</option>
-                                <option value="Cheque">Cheque</option>
+                                <option value="Bank Transfer" {{ old('payment_method', 'Bank Transfer') == 'Bank Transfer' ? 'selected' : '' }}>Bank Transfer / Online</option>
+                                <option value="Cash" {{ old('payment_method') == 'Cash' ? 'selected' : '' }}>Cash</option>
+                                <option value="Cheque" {{ old('payment_method') == 'Cheque' ? 'selected' : '' }}>Cheque</option>
                             </select>
                         </div>
                     </div>
@@ -341,7 +355,7 @@
                             <select name="zone_id" id="zone_id" class="rv-input select2" required>
                                 <option value="">-- Select Distributor Zone --</option>
                                 @foreach($zones as $z)
-                                    <option value="{{ $z->id }}">{{ $z->zone }}</option>
+                                    <option value="{{ $z->id }}" {{ old('zone_id') == $z->id ? 'selected' : '' }}>{{ $z->zone }}</option>
                                 @endforeach
                             </select>
                             <div id="zoneBalanceInfo" class="mt-1 text-muted" style="font-size: 11px; display: none;"></div>
@@ -352,7 +366,7 @@
                             <select name="customer_id" id="customer_id" class="rv-input select2">
                                 <option value="">-- Select Doctor (Or Select Zone First) --</option>
                                 @foreach($doctors as $doc)
-                                    <option value="{{ $doc->id }}" data-zone="{{ $doc->zone }}">{{ $doc->customer_name }}</option>
+                                    <option value="{{ $doc->id }}" data-zone="{{ $doc->zone }}" {{ old('customer_id') == $doc->id ? 'selected' : '' }}>{{ $doc->customer_name }}</option>
                                 @endforeach
                             </select>
                             <small class="text-muted" style="font-size: 11px;">Select doctor directly or filter by zone.</small>
@@ -379,18 +393,18 @@
                                 <div class="input-group-prepend">
                                     <span class="input-group-text font-weight-bold" style="background:#ecfdf5; color:#065f46; border-color:var(--rv-border);">PKR</span>
                                 </div>
-                                <input type="number" step="0.01" min="1" name="amount" id="amount" class="rv-input font-weight-bold text-success" placeholder="0.00" required style="font-size: 1.25rem;">
+                                <input type="number" step="0.01" min="1" name="amount" id="amount" class="rv-input font-weight-bold text-success" placeholder="0.00" value="{{ old('amount') }}" required style="font-size: 1.25rem;">
                             </div>
                         </div>
 
                         <div class="col-md-4">
                             <label class="rv-label">Cheque / Slip / Ref No.</label>
-                            <input type="text" name="reference_no" class="rv-input" placeholder="e.g. TR-98421 or Slip #004">
+                            <input type="text" name="reference_no" class="rv-input" placeholder="e.g. TR-98421 or Slip #004" value="{{ old('reference_no') }}">
                         </div>
 
                         <div class="col-md-4">
                             <label class="rv-label">Remarks / Narration</label>
-                            <input type="text" name="narration" id="narration" class="rv-input" placeholder="Receipt remarks, recovery against sales...">
+                            <input type="text" name="narration" id="narration" class="rv-input" placeholder="Receipt remarks, recovery against sales..." value="{{ old('narration') }}">
                         </div>
                     </div>
 
@@ -480,6 +494,18 @@
 <script>
     var doctorsMap = {};
 
+    function escapeHtml(str) {
+        if (str === null || str === undefined) {
+            return '';
+        }
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
     $(document).ready(function() {
         if (typeof $.fn.select2 !== 'undefined') {
             $('.select2').select2({
@@ -496,7 +522,7 @@
             $doctorSelect.empty().append('<option value="">-- Select Doctor (Or Select Zone First) --</option>');
             $.each(allDoctorsList, function(idx, doc) {
                 var isSel = selectedDocId && doc.id == selectedDocId ? 'selected' : '';
-                $doctorSelect.append('<option value="' + doc.id + '" data-zone="' + (doc.zone || '') + '" ' + isSel + '>' + doc.name + '</option>');
+                $doctorSelect.append('<option value="' + escapeHtml(doc.id) + '" data-zone="' + escapeHtml(doc.zone || '') + '" ' + isSel + '>' + escapeHtml(doc.name) + '</option>');
             });
             if (typeof $.fn.select2 !== 'undefined') {
                 $doctorSelect.trigger('change.select2');
@@ -540,7 +566,7 @@
                         if (res.doctors && res.doctors.length > 0) {
                             $.each(res.doctors, function(idx, doc) {
                                 doctorsMap[doc.id] = doc;
-                                $doctorSelect.append('<option value="' + doc.id + '" data-zone="' + zoneId + '">' + doc.text + '</option>');
+                                $doctorSelect.append('<option value="' + escapeHtml(doc.id) + '" data-zone="' + escapeHtml(zoneId) + '">' + escapeHtml(doc.text) + '</option>');
                             });
                         }
                         if (res.zone_total_formatted) {
@@ -595,6 +621,13 @@
         $('#amount').on('input', function() {
             calculateRemaining();
         });
+
+        // Restore balances if old() input repopulated the form after validation failure
+        if ($('#customer_id').val()) {
+            $('#customer_id').trigger('change');
+        } else if ($('#zone_id').val()) {
+            $('#zone_id').trigger('change');
+        }
     });
 
     function updateCustomerBalance(bal, formatted, docName, rawFormatted, alreadyReceivedFormatted, alreadyReceived) {
@@ -660,7 +693,7 @@
             var fileName = file.name;
             var fileSize = (file.size / 1024 / 1024).toFixed(2);
 
-            $('#' + labelId).html('<span class="text-success font-weight-bold"><i class="bi bi-check2-circle me-1"></i> Selected: ' + fileName + ' (' + fileSize + ' MB)</span>');
+            $('#' + labelId).html('<span class="text-success font-weight-bold"><i class="bi bi-check2-circle me-1"></i> Selected: ' + escapeHtml(fileName) + ' (' + escapeHtml(fileSize) + ' MB)</span>');
 
             var ext = fileName.split('.').pop().toLowerCase();
             var $preview = $('#' + previewContainerId);

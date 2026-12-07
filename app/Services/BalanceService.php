@@ -38,6 +38,55 @@ class BalanceService
     }
 
     /**
+     * Get customer balances in a single batched query (avoids N+1 per customer).
+     *
+     * @param  iterable<Customer>  $customers
+     * @return array<int, float>
+     */
+    public function getCustomerBalancesBatch(iterable $customers): array
+    {
+        $customerList = collect($customers)->filter(fn ($c) => $c instanceof Customer);
+        if ($customerList->isEmpty()) {
+            return [];
+        }
+
+        $ids = $customerList->pluck('id')->all();
+
+        // Batch-check customers that have opening_balance > 0 for missing Opening Balance journal entries
+        $withOpening = $customerList->filter(fn ($c) => (float) ($c->opening_balance ?? 0) > 0);
+        if ($withOpening->isNotEmpty()) {
+            $openingIds = $withOpening->pluck('id')->all();
+            $existingObIds = JournalEntry::where('party_type', Customer::class)
+                ->whereIn('party_id', $openingIds)
+                ->where(function ($q) {
+                    $q->where('description', 'Opening Balance')
+                      ->orWhere('description', 'LIKE', 'Opening Balance%');
+                })
+                ->pluck('party_id')
+                ->flip();
+
+            foreach ($withOpening as $customer) {
+                if (! $existingObIds->has($customer->id)) {
+                    $this->ensureCustomerOpeningBalance($customer);
+                }
+            }
+        }
+
+        $balances = JournalEntry::where('party_type', Customer::class)
+            ->whereIn('party_id', $ids)
+            ->groupBy('party_id')
+            ->selectRaw('party_id, COALESCE(SUM(debit) - SUM(credit), 0) as balance')
+            ->pluck('balance', 'party_id');
+
+        $result = [];
+        foreach ($ids as $id) {
+            $result[$id] = (float) ($balances[$id] ?? 0);
+        }
+
+        return $result;
+    }
+
+    /**
      * Ensure Opening Balance Journal Entry and CustomerLedger exist if customer has opening_balance > 0.
      */
     public function ensureCustomerOpeningBalance(Customer $customer): void
@@ -63,7 +112,7 @@ class BalanceService
             try {
                 $journalService = app(JournalEntryService::class);
                 $arId = $this->getAccountsReceivableId();
-                $entryDate = $customer->created_at ? $customer->created_at->format('Y-m-d') : now()->format('Y-m-d');
+                $entryDate = '1999-12-31';
 
                 $journalService->recordEntry(
                     $customer,
@@ -127,10 +176,11 @@ class BalanceService
         // Get opening balance (balance before start date)
         $openingBalance = $this->getCustomerBalanceBeforeDate($customerId, $startDate);
 
-        // Get journal entries in range
+        // Get journal entries in chronological order
         $entries = JournalEntry::where('party_type', Customer::class)
             ->where('party_id', $customerId)
             ->whereBetween('entry_date', [$startDate, $endDate])
+            ->orderBy('entry_date', 'asc')
             ->orderBy('id', 'asc')
             ->get();
 

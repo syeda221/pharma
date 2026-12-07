@@ -1638,33 +1638,8 @@ class SaleController extends Controller
         $items = $this->_getSaleItems($sale);
         $isEstimate = request()->query('type') === 'estimate';
 
-        // Calculate Balances for Invoice
-        $previousBalance = 0;
-        $currentBalance = 0;
-
-        // Find the Journal Entry for this Sale (Debit side)
-        // We look for the entry by its description which matches the invoice number
-        $journalEntry = \App\Models\JournalEntry::where('party_type', \App\Models\Customer::class)
-            ->where('party_id', $sale->customer_id)
-            ->where('description', "Sale Invoice #{$sale->invoice_no}")
-            ->first();
-
-        if ($journalEntry && $sale->customer_id) {
-            // Calculate Previous Balance: Sum of (Dr - Cr) for all entries BEFORE this one
-            $previousBalance = \App\Models\JournalEntry::where('party_type', \App\Models\Customer::class)
-                ->where('party_id', $sale->customer_id)
-                ->where('id', '<', $journalEntry->id)
-                ->sum(\Illuminate\Support\Facades\DB::raw('debit - credit'));
-        } else {
-            // Fallback if no journal entry (not posted yet)
-            // The customer's current balance is effectively the previous balance before this sale is posted
-            if ($sale->customer_id) {
-                $balanceService = app(\App\Services\BalanceService::class);
-                $previousBalance = $balanceService->getCustomerBalance($sale->customer_id);
-            } else {
-                $previousBalance = 0;
-            }
-        }
+        // Calculate Balances for Invoice chronologically
+        $previousBalance = $this->resolveInvoicePreviousBalance($sale);
         $currentBalance = $previousBalance + $sale->total_net;
 
         return view('admin_panel.sale.saleinvoice', [
@@ -1674,6 +1649,41 @@ class SaleController extends Controller
             'currentBalance' => $currentBalance,
             'isEstimate' => $isEstimate,
         ]);
+    }
+
+    private function resolveInvoicePreviousBalance(Sale $sale): float
+    {
+        if (! $sale->customer_id) {
+            return 0;
+        }
+
+        $journalEntry = \App\Models\JournalEntry::where('party_type', \App\Models\Customer::class)
+            ->where('party_id', $sale->customer_id)
+            ->where('description', "Sale Invoice #{$sale->invoice_no}")
+            ->first();
+
+        if ($journalEntry) {
+            $jeDate = $journalEntry->entry_date ? $journalEntry->entry_date->format('Y-m-d') : null;
+            if ($jeDate) {
+                return (float) \App\Models\JournalEntry::where('party_type', \App\Models\Customer::class)
+                    ->where('party_id', $sale->customer_id)
+                    ->where(function ($q) use ($jeDate, $journalEntry) {
+                        $q->where('entry_date', '<', $jeDate)
+                            ->orWhere(function ($sq) use ($jeDate, $journalEntry) {
+                                $sq->where('entry_date', '=', $jeDate)
+                                    ->where('id', '<', $journalEntry->id);
+                            });
+                    })
+                    ->sum(\Illuminate\Support\Facades\DB::raw('debit - credit'));
+            }
+
+            return (float) \App\Models\JournalEntry::where('party_type', \App\Models\Customer::class)
+                ->where('party_id', $sale->customer_id)
+                ->where('id', '<', $journalEntry->id)
+                ->sum(\Illuminate\Support\Facades\DB::raw('debit - credit'));
+        }
+
+        return (float) app(\App\Services\BalanceService::class)->getCustomerBalance($sale->customer_id);
     }
 
     /**
@@ -1969,28 +1979,8 @@ class SaleController extends Controller
         $sale = Sale::with('customer_relation')->findOrFail($id);
         $items = $this->_getSaleItems($sale);
 
-        // Logic for Previous Balance (copied from saleinvoice)
-        $journalEntry = \App\Models\JournalEntry::where('party_type', \App\Models\Customer::class)
-            ->where('party_id', $sale->customer_id)
-            ->where('description', "Sale Invoice #{$sale->invoice_no}")
-            ->first();
-
-        $previousBalance = 0;
-        $currentBalance = 0;
-
-        if ($journalEntry && $sale->customer_id) {
-            // Calculate Previous Balance: Sum of (Dr - Cr) for all entries BEFORE this one
-            $previousBalance = \App\Models\JournalEntry::where('party_type', \App\Models\Customer::class)
-                ->where('party_id', $sale->customer_id)
-                ->where('id', '<', $journalEntry->id)
-                ->sum(\Illuminate\Support\Facades\DB::raw('debit - credit'));
-        } else {
-            // Fallback if no journal entry (legacy or draft)
-            if ($sale->customer_id) {
-                $balanceService = app(\App\Services\BalanceService::class);
-                $previousBalance = $balanceService->getCustomerBalance($sale->customer_id);
-            }
-        }
+        // Calculate Previous Balance chronologically
+        $previousBalance = $this->resolveInvoicePreviousBalance($sale);
         $currentBalance = $previousBalance + $sale->total_net;
 
         return view('admin_panel.sale.salereceipt', [
@@ -2831,6 +2821,7 @@ class SaleController extends Controller
 
                 } catch (\Exception $e) {
                     \Log::error('Professional Ledger Posting Error: '.$e->getMessage());
+                    throw $e;
                 }
             }
 
@@ -3024,12 +3015,12 @@ class SaleController extends Controller
         }
 
         $ledger = CustomerLedger::where('customer_id', $customer_id)->latest('id')->first();
-        // Fallback: If no ledger, check Customer Master
+        $cust = \App\Models\Customer::find($customer_id);
+        // Fallback: If no ledger, check raw Customer Master column
         if (! $ledger) {
-            $cust = \App\Models\Customer::find($customer_id);
-            $prev_bal = $cust->previous_balance ?? 0;
+            $prev_bal = $cust ? (float) ($cust->getRawOriginal('previous_balance') ?? 0) : 0;
         } else {
-            $prev_bal = $ledger->closing_balance;
+            $prev_bal = (float) $ledger->closing_balance;
         }
 
         $amount = $customAmount !== null ? $customAmount : $sale->total_net;
@@ -3046,11 +3037,14 @@ class SaleController extends Controller
             'opening_balance' => 0, // Schema might require this
         ]);
 
-        // Update Customer Master
-        $cust = \App\Models\Customer::find($customer_id);
+        // Update raw Customer Master column cleanly
         if ($cust) {
-            $cust->previous_balance = $new_bal;
-            $cust->save();
+            DB::table('customers')
+                ->where('id', $customer_id)
+                ->update([
+                    'previous_balance' => $new_bal,
+                    'updated_at' => now(),
+                ]);
         }
     }
 
@@ -3249,17 +3243,18 @@ class SaleController extends Controller
                 $this->rollbackPostedSale($sale);
             }
 
+            $journalService = app(\App\Services\JournalEntryService::class);
+
             // --- Step 2: Clean up any linked Returns (Full or Partial) ---
             $linkedReturns = \App\Models\SaleReturn::where('sale_id', $sale->id)->get();
+            $linkedReturnLedgerImpact = 0.0;
             foreach ($linkedReturns as $ret) {
                 $returnInvoice = $ret->return_invoice;
 
-                // Delete return vouchers & journal entries
-                $retVouchers = \App\Models\VoucherMaster::where('remarks', 'LIKE', "%{$returnInvoice}%")->get();
+                // Reverse account balances and delete return vouchers & journal entries
+                $retVouchers = $this->findVouchersByRef($returnInvoice);
                 foreach ($retVouchers as $vm) {
-                    \App\Models\JournalEntry::where('source_type', \App\Models\VoucherMaster::class)
-                        ->where('source_id', $vm->id)
-                        ->delete();
+                    $journalService->reverseEntriesForSource($vm);
                     \App\Models\VoucherDetail::where('voucher_master_id', $vm->id)->delete();
                     $vm->delete();
                 }
@@ -3270,31 +3265,35 @@ class SaleController extends Controller
                     ->where('ref_id', $ret->id)
                     ->delete();
 
-                // Delete return customer ledgers
-                if ($customerId) {
-                    \App\Models\CustomerLedger::where('customer_id', $customerId)
-                        ->where('description', 'LIKE', "%{$returnInvoice}%")
-                        ->delete();
+                // Delete return customer ledgers and track delta
+                if ($customerId && !empty($returnInvoice)) {
+                    $retLedgers = \App\Models\CustomerLedger::where('customer_id', $customerId)
+                        ->where('description', 'LIKE', "%#{$returnInvoice}%")
+                        ->get();
+                    foreach ($retLedgers as $rl) {
+                        $linkedReturnLedgerImpact += ((float) $rl->closing_balance - (float) $rl->previous_balance);
+                        $rl->delete();
+                    }
                 }
 
                 // Delete return items and return record
-                $ret->items()->delete();
+                foreach ($ret->items as $retItem) {
+                    $retItem->delete();
+                }
                 $ret->delete();
             }
 
-            // --- Step 3: Reverse any direct journal entries linked to this Sale model ---
-            $directJournalEntries = \App\Models\JournalEntry::where('source_type', Sale::class)
-                ->where('source_id', $sale->id)
-                ->get();
-
-            foreach ($directJournalEntries as $je) {
-                $account = \App\Models\Account::find($je->account_id);
-                if ($account) {
-                    $account->balance = ($account->balance ?? 0) - ($je->debit ?? 0) + ($je->credit ?? 0);
-                    $account->save();
-                }
-                $je->delete();
+            if ($customerId && abs($linkedReturnLedgerImpact) > 0.0001) {
+                DB::table('customers')
+                    ->where('id', $customerId)
+                    ->update([
+                        'previous_balance' => DB::raw('COALESCE(previous_balance, 0) - ' . sprintf('%.4F', $linkedReturnLedgerImpact)),
+                        'updated_at' => now(),
+                    ]);
             }
+
+            // --- Step 3: Reverse any direct journal entries linked to this Sale model ---
+            $journalService->reverseEntriesForSource($sale);
 
             // --- Step 4: Clean up sale stock movements ---
             \DB::table('stock_movements')
@@ -3307,15 +3306,6 @@ class SaleController extends Controller
 
             // --- Step 6: Delete the Sale record ---
             $sale->delete();
-
-            // --- Step 7: Re-sync Customer Previous Balance ---
-            if ($customerId) {
-                $cust = \App\Models\Customer::find($customerId);
-                if ($cust) {
-                    $cust->previous_balance = app(\App\Services\BalanceService::class)->getCustomerBalance($customerId);
-                    $cust->save();
-                }
-            }
 
             DB::commit();
 
@@ -3333,6 +3323,22 @@ class SaleController extends Controller
         }
     }
 
+    private function findVouchersByRef(?string $refCode, ?string $voucherType = null)
+    {
+        if (empty($refCode)) {
+            return collect();
+        }
+        $q = \App\Models\VoucherMaster::query();
+        if ($voucherType) {
+            $q->where('voucher_type', $voucherType);
+        }
+        return $q->where(function ($sub) use ($refCode) {
+            $sub->where('remarks', 'like', "%#{$refCode}")
+                ->orWhere('remarks', 'like', "%#{$refCode} %")
+                ->orWhere('remarks', 'like', "%#{$refCode}.%");
+        })->get();
+    }
+
     private function rollbackPostedSale(Sale $sale)
     {
         // 1. Restore Stock
@@ -3345,7 +3351,7 @@ class SaleController extends Controller
         $journalService = app(\App\Services\JournalEntryService::class);
 
         // Find all VoucherMaster records related to this sale (JV and RV)
-        $vouchers = \App\Models\VoucherMaster::where('remarks', 'like', "%#{$sale->invoice_no}%")->get();
+        $vouchers = $this->findVouchersByRef($sale->invoice_no);
         foreach ($vouchers as $voucher) {
             // Reverse account balances and delete journal entries
             $journalService->reverseEntriesForSource($voucher);
@@ -3359,21 +3365,25 @@ class SaleController extends Controller
 
         // 3. Rollback Legacy Customer Ledger & Customer Master Balance
         $ledgerEntries = \App\Models\CustomerLedger::where('customer_id', $sale->customer_id)
-            ->where('description', 'like', "%#{$sale->invoice_no}%")
+            ->where(function ($sub) use ($sale) {
+                $sub->where('description', 'like', "%#{$sale->invoice_no}")
+                    ->orWhere('description', 'like', "%#{$sale->invoice_no} %");
+            })
             ->get();
 
         $totalNetImpact = 0;
         foreach ($ledgerEntries as $entry) {
-            $totalNetImpact += ($entry->closing_balance - $entry->previous_balance);
+            $totalNetImpact += ((float) $entry->closing_balance - (float) $entry->previous_balance);
             $entry->delete();
         }
 
-        if ($totalNetImpact != 0) {
-            $cust = \App\Models\Customer::find($sale->customer_id);
-            if ($cust) {
-                $cust->previous_balance -= $totalNetImpact;
-                $cust->save();
-            }
+        if ($sale->customer_id && abs($totalNetImpact) > 0.0001) {
+            DB::table('customers')
+                ->where('id', $sale->customer_id)
+                ->update([
+                    'previous_balance' => DB::raw('COALESCE(previous_balance, 0) - ' . sprintf('%.4F', $totalNetImpact)),
+                    'updated_at' => now(),
+                ]);
         }
     }
 
@@ -3664,9 +3674,7 @@ class SaleController extends Controller
                 // Financial updates (Zero stock changes!)
                 if ($customer && $sale->sale_status === 'posted') {
                     // Reverse old sale Journal Voucher
-                    $vouchers = \App\Models\VoucherMaster::where('voucher_type', \App\Models\VoucherMaster::TYPE_JOURNAL)
-                        ->where('remarks', 'like', "%#{$sale->invoice_no}%")
-                        ->get();
+                    $vouchers = $this->findVouchersByRef($sale->invoice_no, \App\Models\VoucherMaster::TYPE_JOURNAL);
 
                     foreach ($vouchers as $voucher) {
                         $journalService->reverseEntriesForSource($voucher);
@@ -3685,7 +3693,7 @@ class SaleController extends Controller
                     // Adjust Customer Ledger
                     if (abs($diff) > 0.001) {
                         $ledger = CustomerLedger::where('customer_id', $customer->id)->latest('id')->first();
-                        $prevBal = $ledger ? (float) $ledger->closing_balance : (float) ($customer->previous_balance ?? 0);
+                        $prevBal = $ledger ? (float) $ledger->closing_balance : (float) ($customer->getRawOriginal('previous_balance') ?? 0);
                         $newBal = $prevBal + $diff;
 
                         CustomerLedger::create([
@@ -3697,8 +3705,12 @@ class SaleController extends Controller
                             'opening_balance' => 0,
                         ]);
 
-                        $customer->previous_balance = $newBal;
-                        $customer->save();
+                        DB::table('customers')
+                            ->where('id', $customer->id)
+                            ->update([
+                                'previous_balance' => $newBal,
+                                'updated_at' => now(),
+                            ]);
                     }
                 }
 

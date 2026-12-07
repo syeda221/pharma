@@ -2525,51 +2525,20 @@ class ReportingController extends Controller
                 $totalOpening += $ledgerData['opening_balance'];
 
                 foreach ($ledgerData['transactions'] as $row) {
-                    $desc = $row['description'] ?? '';
-
-                    // Try to find payment account name for receipt entries
-                    $accountName = '';
-                    if ($row['credit'] > 0 && $row['source_type']) {
-                        $accountName = $this->getPaymentAccountName($row['source_type'], $row['source_id']);
-                    }
-                    if ($accountName) {
-                        $desc .= ' [A/C: ' . $accountName . ']';
-                    }
-
-                    $ref = '-';
-                    if (preg_match('/Invoice #(\S+)/', $desc, $matches)) {
-                        $ref = $matches[1];
-                    } elseif (preg_match('/Receipt #(\S+)/', $desc, $matches)) {
-                        $ref = $matches[1];
-                    }
-
-                    $entryDate = $row['date'];
-                    if ($entryDate instanceof \Carbon\Carbon) {
-                        $formattedDate = $entryDate->format('d-M-Y');
-                        $sortDate = $entryDate->format('Y-m-d');
-                    } else {
-                        $formattedDate = \Carbon\Carbon::parse($entryDate)->format('d-M-Y');
-                        $sortDate = \Carbon\Carbon::parse($entryDate)->format('Y-m-d');
-                    }
-
-                    $allTransactions[] = [
-                        'sort_date' => $sortDate,
-                        'date' => $formattedDate,
-                        'invoice' => $ref,
-                        'description' => $desc,
-                        'customer_name' => $customerName,
-                        'debit' => $row['debit'] ?? 0,
-                        'credit' => $row['credit'] ?? 0,
-                        'balance' => $row['balance'] ?? 0,
-                    ];
+                    $formattedRow = $this->formatCustomerLedgerRow($row, $customerName);
+                    $formattedRow['sort_date'] = $formattedRow['_sort_date'];
+                    $formattedRow['id'] = $row['id'] ?? 0;
+                    unset($formattedRow['_sort_date']);
+                    $allTransactions[] = $formattedRow;
                 }
 
                 $totalClosing += $ledgerData['closing_balance'] ?? $ledgerData['opening_balance'];
             }
 
-            // Sort by date
+            // Sort by date then entry ID
             usort($allTransactions, function ($a, $b) {
-                return strcmp($a['sort_date'], $b['sort_date']);
+                $cmp = strcmp($a['sort_date'], $b['sort_date']);
+                return $cmp !== 0 ? $cmp : (($a['id'] ?? 0) <=> ($b['id'] ?? 0));
             });
 
             // Recalculate running balance across all
@@ -2595,41 +2564,12 @@ class ReportingController extends Controller
         }
 
         $ledgerData = $balanceService->getCustomerLedger($customerId, $start, $end);
+        $singleName = $customer->customer_name ?? '-';
 
-        $transactions = collect($ledgerData['transactions'])->map(function ($row) {
-            $desc = $row['description'] ?? '';
-
-            // Try to find payment account name for receipt entries
-            $accountName = '';
-            if ($row['credit'] > 0 && ($row['source_type'] ?? null)) {
-                $accountName = $this->getPaymentAccountName($row['source_type'], $row['source_id']);
-            }
-            if ($accountName) {
-                $desc .= ' [A/C: ' . $accountName . ']';
-            }
-
-            $ref = '-';
-            if (preg_match('/Invoice #(\S+)/', $desc, $matches)) {
-                $ref = $matches[1];
-            } elseif (preg_match('/Receipt #(\S+)/', $desc, $matches)) {
-                $ref = $matches[1];
-            }
-
-            $entryDate = $row['date'];
-            if ($entryDate instanceof \Carbon\Carbon) {
-                $formattedDate = $entryDate->format('d-M-Y');
-            } else {
-                $formattedDate = \Carbon\Carbon::parse($entryDate)->format('d-M-Y');
-            }
-
-            return [
-                'date' => $formattedDate,
-                'invoice' => $ref,
-                'description' => $desc,
-                'debit' => $row['debit'] ?? 0,
-                'credit' => $row['credit'] ?? 0,
-                'balance' => $row['balance'] ?? 0,
-            ];
+        $transactions = collect($ledgerData['transactions'])->map(function ($row) use ($singleName) {
+            $formatted = $this->formatCustomerLedgerRow($row, $singleName);
+            unset($formatted['_sort_date']);
+            return $formatted;
         });
 
         return response()->json([
@@ -2639,6 +2579,43 @@ class ReportingController extends Controller
             'transactions' => $transactions,
             'report_period' => "$start to $end",
         ]);
+    }
+
+    /**
+     * Format a single customer ledger row uniformly for both All and Single views
+     */
+    private function formatCustomerLedgerRow(array $row, string $customerName): array
+    {
+        $desc = $row['description'] ?? '';
+
+        $accountName = '';
+        if (($row['credit'] ?? 0) > 0 && ($row['source_type'] ?? null)) {
+            $accountName = $this->getPaymentAccountName($row['source_type'], $row['source_id'] ?? null);
+        }
+        if ($accountName) {
+            $desc .= ' [A/C: ' . $accountName . ']';
+        }
+
+        $ref = '-';
+        if (preg_match('/Invoice #(\S+)/', $desc, $matches)) {
+            $ref = $matches[1];
+        } elseif (preg_match('/(?:Receipt|Return|Voucher) #(\S+)/', $desc, $matches)) {
+            $ref = $matches[1];
+        }
+
+        $entryDate = $row['date'];
+        $parsedDate = $entryDate instanceof \Carbon\Carbon ? $entryDate : \Carbon\Carbon::parse($entryDate);
+
+        return [
+            '_sort_date'    => $parsedDate->format('Y-m-d'),
+            'date'          => $parsedDate->format('d-M-Y'),
+            'invoice'       => $ref,
+            'description'   => $desc,
+            'customer_name' => $customerName,
+            'debit'         => $row['debit'] ?? 0,
+            'credit'        => $row['credit'] ?? 0,
+            'balance'       => $row['balance'] ?? 0,
+        ];
     }
 
     /**
