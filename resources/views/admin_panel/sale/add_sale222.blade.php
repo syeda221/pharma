@@ -779,6 +779,17 @@
                                     <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2 rounded-2 fw-semibold d-flex align-items-center gap-1" data-bs-toggle="offcanvas" data-bs-target="#quickProductsOffcanvas" style="font-size:0.75rem;">
                                         <i class="fas fa-th"></i> Quick Products
                                     </button>
+                                    <div class="d-flex align-items-center gap-1 bg-light border rounded-2 px-2 py-0" style="height: 28px;">
+                                        <i class="fas fa-warehouse text-primary" style="font-size: 0.72rem;"></i>
+                                        <span class="text-muted fw-bold" style="font-size: 0.68rem;">STORE:</span>
+                                        <select name="header_warehouse_id" id="saleWarehouseSelect" class="form-select border-0 bg-transparent p-0 fw-bold text-dark" style="height: 24px !important; font-size: 0.74rem !important; min-width: 145px;">
+                                            @foreach($warehouse as $wh)
+                                                <option value="{{ $wh->id }}" {{ (auth()->user()->warehouse_id ?? ($warehouse->first()->id ?? 1)) == $wh->id ? 'selected' : '' }}>
+                                                    {{ $wh->display_name }}
+                                                </option>
+                                            @endforeach
+                                        </select>
+                                    </div>
                                 </div>
                                 <div class="d-flex align-items-center gap-2 flex-wrap">
                                     {{-- 3-Tier Discount Segmented Control --}}
@@ -1356,6 +1367,11 @@
                     // Auto-fill Sales Officer if customer has one
                     if (d.sales_officer_id) {
                         $('#salesOfficerSelect').val(d.sales_officer_id);
+                    }
+
+                    // Auto-select District / Zone Stock Warehouse if mapped
+                    if (d.zone_warehouse_id && typeof window.applySaleWarehouse === 'function') {
+                        window.applySaleWarehouse(d.zone_warehouse_id);
                     }
 
                     // Process 3-Tier Discounts

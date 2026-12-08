@@ -853,7 +853,7 @@ class SaleController extends Controller
     public function addsale()
     {
         $customer = Customer::all();
-        $warehouse = Warehouse::all();
+        $warehouse = Warehouse::with('zone')->orderBy('id')->get();
         
         $allSeries = \App\Models\InvoiceSeries::orderBy('prefix', 'asc')->get();
         $defaultSeries = $allSeries->where('is_default', 1)->first() ?: $allSeries->first();
@@ -1869,7 +1869,7 @@ class SaleController extends Controller
 
         // 2. Data for Dropdowns (Same as addsale)
         $customer = Customer::all();
-        $warehouse = Warehouse::all();
+        $warehouse = Warehouse::with('zone')->orderBy('id')->get();
         $allSeries = \App\Models\InvoiceSeries::orderBy('prefix', 'asc')->get();
         $defaultSeries = $allSeries->where('is_default', 1)->first() ?: $allSeries->first();
         $activePrefix = $defaultSeries ? $defaultSeries->prefix : 'INV';
@@ -2443,6 +2443,9 @@ class SaleController extends Controller
                     $origSale = Sale::with('items')->find($origSaleId);
                     if (!$origSale) continue;
 
+                    $fallbackReturnWh = (int) ($origSale->items->first()?->warehouse_id
+                        ?? ($request->input('header_warehouse_id') ?: ($warehouses[0] ?? (auth()->user()->warehouse_id ?? 1))));
+
                     $lastReturnId = \App\Models\SaleReturn::max('id') ?? 0;
                     do {
                         $lastReturnId++;
@@ -2453,7 +2456,7 @@ class SaleController extends Controller
                         'sale_id' => $origSaleId,
                         'return_invoice' => $nextInvoice,
                         'customer_id' => $sale->customer_id ?: null,
-                        'warehouse_id' => 1,
+                        'warehouse_id' => $fallbackReturnWh,
                         'return_date' => now()->format('Y-m-d'),
                         'remarks' => 'POS Exchange Return (Sales Invoice #' . $sale->invoice_no . ')',
                         'status' => 'posted',
@@ -2500,6 +2503,8 @@ class SaleController extends Controller
                             $saleReturnTotalAmount += $lineTotal;
                             $totalReturnAmountForNet += $lineTotal;
 
+                            $returnTargetWhId = (int) ($origSaleItem->warehouse_id ?? $fallbackReturnWh);
+
                             \App\Models\SaleReturnItem::create([
                                 'sale_return_id' => $returnHeader->id,
                                 'product_id' => $rIsManual ? null : $rPid,
@@ -2508,7 +2513,7 @@ class SaleController extends Controller
                                 'vendor_id' => $rIsManual ? $origSaleItem->vendor_id : null,
                                 'purchase_price' => $rIsManual ? $origSaleItem->purchase_price : null,
                                 'color' => $rColor,
-                                'warehouse_id' => 1,
+                                'warehouse_id' => $returnTargetWhId,
                                 'qty' => $rQty,
                                 'boxes' => $rQty / $ppb,
                                 'loose_pieces' => $rQty % $ppb,
@@ -2544,8 +2549,8 @@ class SaleController extends Controller
                                         }
                                     } catch (\Exception $e) {}
                                 }
-                                // Restore stock
-                                $stock = \App\Models\WarehouseStock::where('warehouse_id', 1)
+                                // Restore stock into sale's warehouse
+                                $stock = \App\Models\WarehouseStock::where('warehouse_id', $returnTargetWhId)
                                     ->where('product_id', $rPid)
                                     ->lockForUpdate()
                                     ->first();
@@ -2557,7 +2562,7 @@ class SaleController extends Controller
                                     $stock->save();
                                 } else {
                                     \App\Models\WarehouseStock::create([
-                                        'warehouse_id' => 1,
+                                        'warehouse_id' => $returnTargetWhId,
                                         'product_id' => $rPid,
                                         'total_pieces' => $stockQty,
                                         'quantity' => $stockQty / $ppb,
@@ -2568,6 +2573,7 @@ class SaleController extends Controller
                                 // Movement
                                 $movements[] = [
                                     'product_id' => $rPid,
+                                    'warehouse_id' => $returnTargetWhId,
                                     'type' => 'in',
                                     'qty' => $stockQty,
                                     'ref_type' => 'SALE_RETURN',
@@ -2872,18 +2878,14 @@ class SaleController extends Controller
                 continue;
             }
 
-            $targetWhId = $item->warehouse_id ?: (auth()->user()->warehouse_id ?? 1);
+            $targetWhId = (int) ($item->warehouse_id ?: (auth()->user()->warehouse_id ?? 1));
             $stock = WarehouseStock::where('product_id', $item->product_id)
                 ->where('warehouse_id', $targetWhId)
                 ->lockForUpdate() // LOCK ROW
                 ->first();
 
             if (! $stock) {
-                $stock = WarehouseStock::where('product_id', $item->product_id)->lockForUpdate()->first();
-            }
-
-            if (! $stock) {
-                // Auto-create stock record if missing so sale can proceed smoothly
+                // Keep per-warehouse isolation: never steal stock from another warehouse
                 $stock = WarehouseStock::create([
                     'warehouse_id' => $targetWhId,
                     'product_id' => $item->product_id,
@@ -2963,6 +2965,7 @@ class SaleController extends Controller
                 if ($effectiveQtyToDeduct > 0) {
                     DB::table('stock_movements')->insert([
                         'product_id' => $item->product_id,
+                        'warehouse_id' => $targetWhId,
                         'type' => 'out',
                         'qty' => -$effectiveQtyToDeduct, // Negative for OUT
                         'ref_type' => 'sale',
@@ -2994,6 +2997,7 @@ class SaleController extends Controller
                 if ($effectiveQtyToRestore > 0) {
                     DB::table('stock_movements')->insert([
                         'product_id' => $item->product_id,
+                        'warehouse_id' => $targetWhId,
                         'type' => 'in',
                         'qty' => $effectiveQtyToRestore,
                         'ref_type' => 'sale_'.$type, // sale_in (cancel), sale_return

@@ -90,13 +90,16 @@
                     <i class="fas fa-clipboard-check text-primary me-2"></i>Monthly Physical Stock Closing
                 </h4>
                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1 fw-semibold" style="font-size: 11.5px; border-radius: 6px;">
-                    <i class="fas fa-warehouse me-1"></i>{{ $mainWarehouse->warehouse_name ?? 'Main Store' }}
+                    <i class="fas fa-warehouse me-1"></i>{{ $selectedWarehouse ? $selectedWarehouse->display_name : 'All Warehouses / Zones' }}
                 </span>
             </div>
-            <p class="text-muted small mb-0 mt-1">Warehouse stock reconciliation, physical count audit sheets, and variance history</p>
+            <p class="text-muted small mb-0 mt-1">Multi-zone warehouse stock reconciliation, physical count audit sheets, and variance history</p>
         </div>
-        <div class="d-flex align-items-center gap-2">
-            <a href="{{ route('stock-closing.create') }}" class="btn btn-primary px-3 py-2 fw-semibold d-inline-flex align-items-center shadow-sm" style="border-radius: 8px; font-size: .84rem; background: #4f46e5; border-color: #4f46e5;">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <a href="{{ route('stock-closing.zone-summary', ['warehouse_id' => request('warehouse_id')]) }}" class="btn btn-outline-primary px-3 py-2 fw-semibold d-inline-flex align-items-center shadow-sm" style="border-radius: 8px; font-size: .84rem;">
+                <i class="fas fa-chart-bar me-1.5"></i> Zone Stock Statement
+            </a>
+            <a href="{{ route('stock-closing.create', ['warehouse_id' => request('warehouse_id')]) }}" class="btn btn-primary px-3 py-2 fw-semibold d-inline-flex align-items-center shadow-sm" style="border-radius: 8px; font-size: .84rem; background: #4f46e5; border-color: #4f46e5;">
                 <i class="fas fa-plus me-1.5"></i> Conduct New Monthly Closing
             </a>
         </div>
@@ -146,6 +149,18 @@
         <form method="GET" action="{{ route('stock-closing.index') }}">
             <div class="row g-2 align-items-end">
                 <div class="col-md-3">
+                    <label class="form-label mb-1 fw-semibold text-secondary small">Zone / Warehouse</label>
+                    <select name="warehouse_id" class="form-select form-select-sm fw-semibold" style="height: 34px; border-radius: 6px;" onchange="this.form.submit()">
+                        <option value="">-- All Warehouses / Zones --</option>
+                        @foreach($warehouses as $wh)
+                            <option value="{{ $wh->id }}" {{ request('warehouse_id') == $wh->id ? 'selected' : '' }}>
+                                {{ $wh->display_name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div class="col-md-2">
                     <label class="form-label mb-1 fw-semibold text-secondary small">Closing Month</label>
                     <div class="input-group input-group-sm">
                         <span class="input-group-text bg-light text-muted"><i class="fas fa-calendar-alt"></i></span>
@@ -153,7 +168,7 @@
                     </div>
                 </div>
 
-                <div class="col-md-6">
+                <div class="col-md-4">
                     <label class="form-label mb-1 fw-semibold text-secondary small">Search Records</label>
                     <div class="input-group input-group-sm">
                         <span class="input-group-text bg-light text-muted"><i class="fas fa-search"></i></span>
@@ -224,6 +239,9 @@
                                 </td>
                                 <td>
                                     <div class="fw-bold text-dark">{{ $c->warehouse->warehouse_name ?? 'Main Store' }}</div>
+                                    @if($c->warehouse && $c->warehouse->zone)
+                                        <span class="badge bg-info-subtle text-info border border-info-subtle" style="font-size: 10px;">Zone: {{ $c->warehouse->zone->zone }}</span>
+                                    @endif
                                     <div class="text-muted small" style="font-size: 10.5px;">By: {{ $c->creator->name ?? 'Admin' }}</div>
                                 </td>
                                 <td class="text-center fw-bold">{{ $c->total_items_count }}</td>

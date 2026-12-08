@@ -21,11 +21,11 @@
                 @endif
 
                 <div class="mb-3">
-                    <label>From Warehouse</label>
+                    <label>From Warehouse (Source Zone)</label>
                     <select name="from_warehouse_id" id="from_warehouse_id" class="form-control" required>
                         <option value="">Select Warehouse</option>
                         @foreach ($warehouses as $warehouse)
-                            <option value="{{ $warehouse->id }}">{{ $warehouse->warehouse_name }}</option>
+                            <option value="{{ $warehouse->id }}">{{ $warehouse->display_name }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -44,7 +44,7 @@
                             <select name="to_warehouse_id" class="form-control">
                                 <option value="">Select Warehouse</option>
                                 @foreach ($warehouses as $warehouse)
-                                    <option value="{{ $warehouse->id }}">{{ $warehouse->warehouse_name }}</option>
+                                    <option value="{{ $warehouse->id }}">{{ $warehouse->display_name }}</option>
                                 @endforeach
                             </select>
                         </div>

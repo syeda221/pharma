@@ -82,7 +82,7 @@
                 <div><strong>Closing Month:</strong> {{ \Carbon\Carbon::parse($closing->closing_month . '-01')->format('F Y') }}</div>
             </div>
             <div class="col-4 text-center">
-                <div><strong>Warehouse:</strong> {{ $closing->warehouse->warehouse_name ?? 'Main Warehouse' }}</div>
+                <div><strong>Warehouse:</strong> {{ $closing->warehouse ? $closing->warehouse->display_name : 'Main Warehouse' }}</div>
                 <div><strong>Audit Date:</strong> {{ \Carbon\Carbon::parse($closing->closing_date)->format('d-M-Y') }}</div>
             </div>
             <div class="col-4 text-end">

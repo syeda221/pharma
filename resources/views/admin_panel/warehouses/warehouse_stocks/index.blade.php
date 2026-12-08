@@ -102,13 +102,31 @@
             <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <div>
                     <h5 class="mb-0 fw-bold text-dark"><i class="fas fa-warehouse me-2 text-success"></i> Warehouse Stock</h5>
-                    <p class="text-muted mb-0 small">View and manage warehouse stock inventories</p>
+                    <p class="text-muted mb-0 small">View and manage zone / warehouse stock inventories & opening balances</p>
                 </div>
-                @can('warehouse.stock.create')
-                    <button onclick="openAddModal()" class="btn btn-success shadow-sm rounded-pill px-4 fw-bold">
-                        <i class="fas fa-plus me-1"></i> Add Stock
-                    </button>
-                @endcan
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <form method="GET" action="{{ route('warehouse_stocks.index') }}" class="d-flex align-items-center gap-2">
+                        <select name="warehouse_id" class="form-select form-select-sm" style="min-width: 220px;" onchange="this.form.submit()">
+                            <option value="">-- All Warehouses / Zones --</option>
+                            @foreach ($warehouses as $wh)
+                                <option value="{{ $wh->id }}" {{ request('warehouse_id') == $wh->id ? 'selected' : '' }}>
+                                    {{ $wh->display_name }}
+                                </option>
+                            @endforeach
+                        </select>
+                        @if (request()->filled('warehouse_id'))
+                            <a href="{{ route('warehouse_stocks.index') }}" class="btn btn-sm btn-outline-secondary">Reset</a>
+                        @endif
+                    </form>
+                    @can('warehouse.stock.create')
+                        <button onclick="openOpeningModal()" class="btn btn-primary shadow-sm rounded-pill px-3 fw-bold">
+                            <i class="fas fa-layer-group me-1"></i> Zone Opening Stock
+                        </button>
+                        <button onclick="openAddModal()" class="btn btn-success shadow-sm rounded-pill px-3 fw-bold">
+                            <i class="fas fa-plus me-1"></i> Add Stock
+                        </button>
+                    @endcan
+                </div>
             </div>
             <div class="card-body">
                 <div class="table-responsive">
@@ -128,7 +146,12 @@
                             @foreach ($stocks as $stock)
                                 <tr>
                                     <td>{{ $stocks->firstItem() + $loop->index }}</td>
-                                    <td>{{ $stock->warehouse->warehouse_name ?? 'N/A' }}</td>
+                                    <td>
+                                        <div class="fw-semibold">{{ $stock->warehouse->warehouse_name ?? 'N/A' }}</div>
+                                        @if ($stock->warehouse && $stock->warehouse->zone)
+                                            <span class="badge bg-light text-primary border" style="font-size: 10.5px;">Zone: {{ $stock->warehouse->zone->zone }}</span>
+                                        @endif
+                                    </td>
                                     <td>
                                         <div class="d-flex align-items-center">
                                             @if ($stock->product && $stock->product->image)
@@ -261,6 +284,75 @@
                         <div class="mt-4 d-grid">
                             <button type="submit" class="btn btn-success py-3 fw-bold shadow-sm" id="btn-save">
                                 <span class="btn-text">Save Stock Entry</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bulk Zone Opening Stock Modal -->
+    <div class="modal fade" id="openingStockModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+        <div class="modal-dialog modal-xl modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header" style="background: linear-gradient(135deg, #4f46e5 0%, #2563eb 100%);">
+                    <h5 class="modal-title"><i class="fas fa-layer-group me-2"></i>Zone / Warehouse Opening Stock Entry</h5>
+                    <button type="button" class="close text-white" data-dismiss="modal" data-bs-dismiss="modal" aria-label="Close" style="opacity: 0.9; font-size: 1.5rem; background: transparent; border: none;">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <form id="openingStockForm">
+                        @csrf
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-4">
+                                <label class="info-label">District / Warehouse <span class="text-danger">*</span></label>
+                                <select name="warehouse_id" id="op_warehouse_id" class="form-select" required>
+                                    <option value="">-- Select Warehouse / Zone --</option>
+                                    @foreach ($warehouses as $wh)
+                                        <option value="{{ $wh->id }}" {{ request('warehouse_id') == $wh->id ? 'selected' : '' }}>
+                                            {{ $wh->display_name }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="info-label">Opening Date</label>
+                                <input type="date" name="opening_date" class="form-control" value="{{ date('Y-m-d') }}">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="info-label">Entry Mode</label>
+                                <select name="mode" class="form-select">
+                                    <option value="set">Set Exact Opening</option>
+                                    <option value="add">Add to Existing</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="info-label">Remarks</label>
+                                <input type="text" name="remarks" class="form-control" placeholder="e.g. Multan Opening Stock">
+                            </div>
+                        </div>
+
+                        <div class="table-responsive bg-white rounded border">
+                            <table class="table table-bordered align-middle mb-0" id="openingItemsTable">
+                                <thead class="bg-light">
+                                    <tr>
+                                        <th style="width: 45%;">Product</th>
+                                        <th style="width: 25%;">Total Pieces / Base Qty</th>
+                                        <th style="width: 20%;">Approx Boxes</th>
+                                        <th style="width: 10%;" class="text-center">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="openingRowsBody"></tbody>
+                            </table>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mt-3">
+                            <button type="button" class="btn btn-outline-primary btn-sm" onclick="addOpeningRow()">
+                                <i class="fas fa-plus me-1"></i> Add Product Row
+                            </button>
+                            <button type="submit" class="btn btn-primary px-4 fw-bold" id="btn-save-opening">
+                                <i class="fas fa-save me-1"></i> Save Zone Opening Stock
                             </button>
                         </div>
                     </form>
@@ -565,6 +657,71 @@
                 error: function(xhr) {
                     let msg = 'Error occurred';
                     if (xhr.responseJSON && xhr.responseJSON.message) msg = xhr.responseJSON.message;
+                    Swal.fire('Error', msg, 'error');
+                    btn.prop('disabled', false);
+                }
+            });
+        });
+
+        @php
+            $openingCatalog = $products->map(function ($p) {
+                return [
+                    'id' => $p->id,
+                    'label' => ($p->item_code ? $p->item_code . ' - ' : '') . $p->item_name,
+                    'ppb' => $p->pieces_per_box > 0 ? (float) $p->pieces_per_box : 1,
+                ];
+            })->values();
+        @endphp
+        const openingCatalog = @json($openingCatalog);
+
+        function openOpeningModal() {
+            if ($('#openingRowsBody tr').length === 0) {
+                addOpeningRow();
+            }
+            var modal = new bootstrap.Modal(document.getElementById('openingStockModal'));
+            modal.show();
+        }
+
+        function addOpeningRow() {
+            const idx = $('#openingRowsBody tr').length;
+            let opts = '<option value="">-- Select Product --</option>';
+            openingCatalog.forEach(function(p) {
+                opts += `<option value="${p.id}" data-ppb="${p.ppb}">${$('<div>').text(p.label).html()} (PPB: ${p.ppb})</option>`;
+            });
+            const row = `
+                <tr>
+                    <td><select name="items[${idx}][product_id]" class="form-select op-prod-select" required>${opts}</select></td>
+                    <td><input type="number" step="any" min="0" name="items[${idx}][total_pieces]" class="form-control op-qty-input" placeholder="0" required></td>
+                    <td class="op-box-preview text-muted small fw-semibold">0 Boxes</td>
+                    <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger" onclick="$(this).closest('tr').remove()"><i class="fas fa-trash"></i></button></td>
+                </tr>
+            `;
+            $('#openingRowsBody').append(row);
+        }
+
+        $(document).on('change input', '.op-prod-select, .op-qty-input', function() {
+            const $tr = $(this).closest('tr');
+            const ppb = parseFloat($tr.find('.op-prod-select option:selected').data('ppb')) || 1;
+            const qty = parseFloat($tr.find('.op-qty-input').val()) || 0;
+            const boxes = ppb > 1 ? Math.floor(qty / ppb) : qty;
+            const loose = ppb > 1 ? (qty % ppb) : 0;
+            $tr.find('.op-box-preview').text(ppb > 1 ? `${boxes} Box` + (loose > 0 ? ` + ${loose} Pcs` : '') : `${qty} Pcs`);
+        });
+
+        $('#openingStockForm').on('submit', function(e) {
+            e.preventDefault();
+            let btn = $('#btn-save-opening');
+            btn.prop('disabled', true);
+            $.ajax({
+                url: "{{ route('warehouse_stocks.opening.store') }}",
+                method: "POST",
+                data: $(this).serialize(),
+                success: function(res) {
+                    Swal.fire({ icon: 'success', title: 'Success', text: res.message, timer: 1600, showConfirmButton: false })
+                        .then(() => location.reload());
+                },
+                error: function(xhr) {
+                    let msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Error saving opening stock';
                     Swal.fire('Error', msg, 'error');
                     btn.prop('disabled', false);
                 }

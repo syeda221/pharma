@@ -167,7 +167,7 @@ class PurchaseController extends Controller
         // $userId = Auth::id();
         $Purchase = Purchase::get();
         $Vendor = Vendor::get();
-        $Warehouse = Warehouse::get();
+        $Warehouse = Warehouse::with('zone')->orderBy('id')->get();
         // Filter accounts to only show Cash (1) and Bank (2) heads to prevent logic errors
         $accounts = \App\Models\Account::whereHas('head', function($q) {
             $q->whereIn('name', ['Cash', 'Bank']);
@@ -184,7 +184,7 @@ class PurchaseController extends Controller
     public function quickCreate()
     {
         $Vendor = Vendor::get();
-        $Warehouse = Warehouse::get();
+        $Warehouse = Warehouse::with('zone')->orderBy('id')->get();
         $accounts = \App\Models\Account::whereHas('head', function($q) {
             $q->whereIn('name', ['Cash', 'Bank']);
         })->where('status', 1)->orderBy('title')->get();
@@ -208,6 +208,7 @@ class PurchaseController extends Controller
         try {
             $validated = $request->validate([
                 'vendor_id' => 'nullable',
+                'warehouse_id' => 'nullable|exists:warehouses,id',
                 'new_vendor_name' => 'nullable|string',
                 'opening_balance' => 'nullable|numeric',
                 'category_id' => 'required',
@@ -260,8 +261,8 @@ class PurchaseController extends Controller
                 : 'PUR-001';
 
             $purchase = Purchase::create([
-                'branch_id' => 1,
-                'warehouse_id' => 1, // Default warehouse
+                'branch_id' => auth()->user()->branch_id ?? 1,
+                'warehouse_id' => (int) ($validated['warehouse_id'] ?? 1),
                 'vendor_id' => $vendorId,
                 'purchase_date' => now(),
                 'invoice_no' => $nextInvoice,
@@ -442,6 +443,7 @@ class PurchaseController extends Controller
                 // movements (+)
                 $movRows[] = [
                     'product_id' => $item->product_id,
+                    'warehouse_id' => $warehouseId,
                     'type' => 'in',
                     'qty' => $baseQty,
                     'ref_type' => 'PURCHASE',
@@ -1241,7 +1243,7 @@ class PurchaseController extends Controller
         $purchase = Purchase::with('items.product')->findOrFail($id);
 
         $Vendor = Vendor::all();
-        $Warehouse = Warehouse::all();
+        $Warehouse = Warehouse::with('zone')->orderBy('id')->get();
         // Filter accounts to only show Cash (1) and Bank (2) heads
         $accounts = \App\Models\Account::whereHas('head', function($q) {
             $q->whereIn('name', ['Cash', 'Bank']);
@@ -1501,6 +1503,17 @@ class PurchaseController extends Controller
                     foreach ($oldMap as $pid => $oldQ) {
                         if ($oldQ > 0) {
                             $this->upsertStocks((int) $pid, -$oldQ, $oldBranchId, $oldWarehouseId);
+                            $movs[] = [
+                                'product_id' => (int) $pid,
+                                'warehouse_id' => $oldWarehouseId,
+                                'type' => 'out',
+                                'qty' => -$oldQ,
+                                'ref_type' => 'PURCHASE_EDIT',
+                                'ref_id' => $purchase->id,
+                                'note' => "Purchase warehouse changed from #{$oldWarehouseId} to #{$warehouseId}",
+                                'created_at' => $now,
+                                'updated_at' => $now,
+                            ];
                         }
                     }
                     // Add to new warehouse
@@ -1509,6 +1522,7 @@ class PurchaseController extends Controller
                             $this->upsertStocks((int) $pid, +$newQ, $branchId, $warehouseId);
                             $movs[] = [
                                 'product_id' => (int) $pid,
+                                'warehouse_id' => $warehouseId,
                                 'type' => 'in',
                                 'qty' => $newQ,
                                 'ref_type' => 'PURCHASE_EDIT',
@@ -1534,8 +1548,9 @@ class PurchaseController extends Controller
 
                         $movs[] = [
                             'product_id' => (int) $pid,
+                            'warehouse_id' => $warehouseId,
                             'type' => $type,
-                            'qty' => $qty,
+                            'qty' => $delta,
                             'ref_type' => 'PURCHASE_EDIT',
                             'ref_id' => $purchase->id,
                             'note' => 'Purchase edit delta',
@@ -1686,12 +1701,29 @@ class PurchaseController extends Controller
 
                 foreach ($purchase->items as $it) {
                     $pid = (int) $it->product_id;
-                    $qty = (float) $it->qty;
+                    $ppb = (float) ($it->pieces_per_box > 0 ? $it->pieces_per_box : ($it->product->pieces_per_box ?? 1));
+                    if ($ppb <= 0) {
+                        $ppb = 1;
+                    }
+                    $u = strtolower($it->unit ?? '');
+                    if ($u === 'carton' || $u === 'ctn' || $u === 'box' || ($it->size_mode === 'by_cartons')) {
+                        if ($it->boxes_qty > 0 || $it->loose_qty > 0) {
+                            $qty = ((int) $it->boxes_qty * $ppb) + (int) $it->loose_qty;
+                        } else {
+                            [$b, $l] = self::parseCartonQty($it->qty);
+                            $qty = ($b * $ppb) + $l;
+                        }
+                    } elseif (in_array($u, ['gm', 'g', 'gram', 'grams'])) {
+                        $qty = (float) $it->qty / 1000.0;
+                    } else {
+                        $qty = (float) $it->qty;
+                    }
 
                     $movs[] = [
                         'product_id' => $pid,
+                        'warehouse_id' => $warehouseId,
                         'type' => 'out',
-                        'qty' => $qty,
+                        'qty' => -$qty,
                         'ref_type' => 'PURCHASE_DELETE',
                         'ref_id' => $purchase->id,
                         'note' => 'Delete purchase (reverse)',
@@ -2162,8 +2194,9 @@ class PurchaseController extends Controller
                 // Prepare Stock Movement
                 $movements[] = [
                     'product_id' => $productId,
+                    'warehouse_id' => (int) $validated['warehouse_id'],
                     'type' => 'out', // Return OUT to vendor
-                    'qty' => $stockQty,
+                    'qty' => -abs($stockQty),
                     'ref_type' => 'PURCHASE_RETURN',
                     'ref_id' => $return->id,
                     'note' => "Purchase Return",

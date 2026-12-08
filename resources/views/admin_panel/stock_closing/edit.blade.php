@@ -178,7 +178,7 @@
                         {{ $closing->closing_code }}
                     </span>
                     <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1 fw-semibold" style="font-size: 11.5px; border-radius: 6px;">
-                        <i class="fas fa-warehouse me-1"></i>{{ $closing->warehouse->warehouse_name ?? ($mainWarehouse->warehouse_name ?? 'Main Store') }}
+                        <i class="fas fa-warehouse me-1"></i>{{ $closing->warehouse ? $closing->warehouse->display_name : ($mainWarehouse->warehouse_name ?? 'Main Store') }}
                     </span>
                     <span class="badge bg-light text-dark border px-2.5 py-1 font-monospace" style="font-size: 11px;">
                         <i class="fas fa-calendar-alt me-1 text-primary"></i>Month: {{ \Carbon\Carbon::parse($closing->closing_month . '-01')->format('F Y') }}

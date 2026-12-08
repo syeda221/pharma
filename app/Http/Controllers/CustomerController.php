@@ -48,6 +48,11 @@ class CustomerController extends Controller
         $data['balance_range'] = $customer->balance_range ?? 0;
         $data['discount_percentage'] = $customer->discount_percentage;
         $data['discount_tiers'] = $customer->discount_tiers;
+        $data['zone_id'] = $customer->zone;
+        $zoneModel = $customer->zone ? Zone::find($customer->zone) : null;
+        $data['zone_name'] = $zoneModel ? $zoneModel->zone : null;
+        $zoneWarehouse = $customer->zone ? \App\Models\Warehouse::findForZone((int) $customer->zone) : null;
+        $data['zone_warehouse_id'] = $zoneWarehouse ? $zoneWarehouse->id : null;
 
         // Map status to remarks if needed by frontend
         $data['remarks'] = $customer->status ?? '';

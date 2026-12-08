@@ -390,6 +390,7 @@ class StockAdjustmentController extends Controller
         // Log Stock Movement
         DB::table('stock_movements')->insert([
             'product_id'   => $product->id,
+            'warehouse_id' => (int) $data['warehouse_id'],
             'type'         => 'adjustment',
             'qty'          => $deltaQty,
             'ref_type'     => 'STOCK_ADJUSTMENT',

@@ -88,11 +88,18 @@ class ProductController extends Controller
     public function ajaxSearch(Request $request)
     {
         $term = $request->get('term') ?? $request->get('q') ?? '';
+        $warehouseId = $request->filled('warehouse_id') ? (int) $request->get('warehouse_id') : null;
 
         $query = Product::query()
             ->select('id', 'item_name', 'item_code', 'barcode_path', 'size_mode', 'unit_id', 'height', 'width', 'pieces_per_box', 'purchase_price_per_box', 'purchase_price_per_m2', 'purchase_price_per_piece', 'pieces_per_m2', 'purchase_discount_percent', 'sale_discount_percent', 'color', 'sale_price_per_piece')
             ->with(['unit'])
-            ->withSum('warehouseStocks', 'total_pieces') /* Sum PIECES, not boxes */
+            ->when($warehouseId, function ($q) use ($warehouseId) {
+                $q->withSum(['warehouseStocks as warehouse_stocks_sum_total_pieces' => function ($wq) use ($warehouseId) {
+                    $wq->where('warehouse_id', $warehouseId);
+                }], 'total_pieces');
+            }, function ($q) {
+                $q->withSum('warehouseStocks', 'total_pieces');
+            })
             ->where('is_active', true) /* Only active products */
             ->where(function ($q) use ($term) {
                 $q->where('item_name', 'like', "%{$term}%")
@@ -102,7 +109,7 @@ class ProductController extends Controller
 
         $products = $query->paginate(10); // Lazy loading (10 per request)
 
-        $results = $products->getCollection()->flatMap(function ($p) {
+        $results = $products->getCollection()->flatMap(function ($p) use ($warehouseId) {
             $stockPieces = (float) ($p->warehouse_stocks_sum_total_pieces ?? 0);
             $ppb = $p->pieces_per_box > 0 ? $p->pieces_per_box : 1;
 
@@ -135,19 +142,22 @@ class ProductController extends Controller
             }
 
             if (count($variants) > 0) {
-                // Fetch all sales and returns for this product to distribute
+                // Fetch all sales and returns for this product to distribute (scoped to warehouse when provided)
                 $salesList = DB::table('sale_items')
                     ->where('product_id', $p->id)
+                    ->when($warehouseId, fn ($q) => $q->where('warehouse_id', $warehouseId))
                     ->select('total_pieces', 'color')
                     ->get();
 
-                // Fetch confirmed web sales
-                $webSalesList = DB::table('ecommerce_order_items as eoi')
-                    ->join('ecommerce_orders as eo', 'eo.id', '=', 'eoi.ecommerce_order_id')
-                    ->where('eoi.product_id', $p->id)
-                    ->where('eo.is_stock_deducted', 1)
-                    ->select('eoi.quantity as total_pieces', 'eoi.color', 'eoi.size')
-                    ->get();
+                // Fetch confirmed web sales (main warehouse #1 only)
+                $webSalesList = (! $warehouseId || $warehouseId === 1)
+                    ? DB::table('ecommerce_order_items as eoi')
+                        ->join('ecommerce_orders as eo', 'eo.id', '=', 'eoi.ecommerce_order_id')
+                        ->where('eoi.product_id', $p->id)
+                        ->where('eo.is_stock_deducted', 1)
+                        ->select('eoi.quantity as total_pieces', 'eoi.color', 'eoi.size')
+                        ->get()
+                    : collect();
 
                 $salesListArray = $salesList->toArray();
                 foreach ($webSalesList as $wItem) {
@@ -164,6 +174,7 @@ class ProductController extends Controller
                 $returnsList = DB::table('sale_return_items as sri')
                     ->join('sale_returns as sr', 'sr.id', '=', 'sri.sale_return_id')
                     ->where('sri.product_id', $p->id)
+                    ->when($warehouseId, fn ($q) => $q->where('sri.warehouse_id', $warehouseId))
                     ->select('sri.qty', 'sri.color', 'sr.sale_id')
                     ->get();
 
@@ -185,12 +196,15 @@ class ProductController extends Controller
                     ->join('purchases as pur', 'pur.id', '=', 'pi.purchase_id')
                     ->where('pi.product_id', $p->id)
                     ->whereIn('pur.status_purchase', ['approved', 'Returned', 'Partial'])
+                    ->when($warehouseId, fn ($q) => $q->where('pur.warehouse_id', $warehouseId))
                     ->select('pi.qty', 'pi.unit', 'pi.pieces_per_box', 'pi.boxes_qty', 'pi.loose_qty', 'pi.color')
                     ->get();
 
                 // Fetch all purchase returns
                 $purchaseReturnsList = DB::table('purchase_return_items as pri')
+                    ->join('purchase_returns as pr', 'pr.id', '=', 'pri.purchase_return_id')
                     ->where('pri.product_id', $p->id)
+                    ->when($warehouseId, fn ($q) => $q->where('pr.warehouse_id', $warehouseId))
                     ->select('pri.qty', 'pri.color')
                     ->get();
 
@@ -198,8 +212,12 @@ class ProductController extends Controller
                 $samplesList = DB::table('medical_sample_items as msi')
                     ->join('medical_samples as ms', 'ms.id', '=', 'msi.medical_sample_id')
                     ->where('msi.product_id', $p->id)
+                    ->when($warehouseId, fn ($q) => $q->where('ms.warehouse_id', $warehouseId))
                     ->select('msi.qty', 'msi.variant_color')
                     ->get();
+
+                // Fetch warehouse-specific opening, transfer, manual edit, adjustment, and closing stock movements
+                $whMovementsList = self::fetchVariantWarehouseMovements((int) $p->id, $warehouseId);
 
                 $expanded = [];
                 foreach ($variants as $v) {
@@ -228,19 +246,23 @@ class ProductController extends Controller
                             $vBalance = (int) floor(max(0, $stockPieces) / $factor);
                         }
                     } else {
-                        // Initial Stock in Pieces
-                        $vRawStock = (string) ($v['stock'] ?? '0');
-                        if ($isCartonMode && $vPpb >= 1) {
-                            if (strpos($vRawStock, '.') !== false) {
-                                $parts = explode('.', $vRawStock);
-                                $boxes = (int) ($parts[0] ?? 0);
-                                $looseP = (int) ($parts[1] ?? 0);
-                                $initial = ($boxes * $vPpb) + $looseP;
-                            } else {
-                                $initial = (float) $vRawStock * $vPpb;
-                            }
+                        // Initial Stock in Pieces (product JSON initial belongs to main store only when warehouse filter is active)
+                        if ($warehouseId && $warehouseId !== 1) {
+                            $initial = 0.0;
                         } else {
-                            $initial = (float) $vRawStock;
+                            $vRawStock = (string) ($v['stock'] ?? '0');
+                            if ($isCartonMode && $vPpb >= 1) {
+                                if (strpos($vRawStock, '.') !== false) {
+                                    $parts = explode('.', $vRawStock);
+                                    $boxes = (int) ($parts[0] ?? 0);
+                                    $looseP = (int) ($parts[1] ?? 0);
+                                    $initial = ($boxes * $vPpb) + $looseP;
+                                } else {
+                                    $initial = (float) $vRawStock * $vPpb;
+                                }
+                            } else {
+                                $initial = (float) $vRawStock;
+                            }
                         }
 
                         $variantsTotal = count($variants);
@@ -323,7 +345,8 @@ class ProductController extends Controller
                             }
                         }
 
-                        $vBalance = max(0, $initial + $purchased - $sold - $sampleQty + $returnedQty - $pReturned);
+                        $whMovementDelta = self::calculateVariantMovementDelta($whMovementsList, $v, $variants);
+                        $vBalance = max(0, $initial + $purchased - $sold - $sampleQty + $returnedQty - $pReturned + $whMovementDelta);
                     }
 
                     $vStockDisplay = $vBalance;
@@ -413,7 +436,7 @@ class ProductController extends Controller
     /**
      * Calculate live variant stock factoring initial stock, purchases, sales, and returns
      */
-    public static function calculateLiveVariantStock($product, $variantData)
+    public static function calculateLiveVariantStock($product, $variantData, $warehouseId = null)
     {
         if (empty($variantData) || empty($product->color)) {
             return null;
@@ -466,18 +489,22 @@ class ProductController extends Controller
         $variantsTotal = count($prodVariants);
 
         // Initial Stock in Pieces
-        $vRawStock = (string) ($liveVariant['stock'] ?? '0');
-        if ($isCartonMode && $vPpb >= 1) {
-            if (strpos($vRawStock, '.') !== false) {
-                $parts = explode('.', $vRawStock);
-                $boxes = (int) ($parts[0] ?? 0);
-                $looseP = (int) ($parts[1] ?? 0);
-                $initial = ($boxes * $vPpb) + $looseP;
-            } else {
-                $initial = (float) $vRawStock * $vPpb;
-            }
+        if ($warehouseId && (int) $warehouseId !== 1) {
+            $initial = 0.0;
         } else {
-            $initial = (float) $vRawStock;
+            $vRawStock = (string) ($liveVariant['stock'] ?? '0');
+            if ($isCartonMode && $vPpb >= 1) {
+                if (strpos($vRawStock, '.') !== false) {
+                    $parts = explode('.', $vRawStock);
+                    $boxes = (int) ($parts[0] ?? 0);
+                    $looseP = (int) ($parts[1] ?? 0);
+                    $initial = ($boxes * $vPpb) + $looseP;
+                } else {
+                    $initial = (float) $vRawStock * $vPpb;
+                }
+            } else {
+                $initial = (float) $vRawStock;
+            }
         }
 
         // Purchases
@@ -485,6 +512,7 @@ class ProductController extends Controller
             ->join('purchases as pur', 'pur.id', '=', 'pi.purchase_id')
             ->where('pi.product_id', $product->id)
             ->whereIn('pur.status_purchase', ['approved', 'Returned', 'Partial'])
+            ->when($warehouseId, fn ($q) => $q->where('pur.warehouse_id', $warehouseId))
             ->select('pi.qty', 'pi.unit', 'pi.pieces_per_box', 'pi.boxes_qty', 'pi.loose_qty', 'pi.color')
             ->get();
 
@@ -514,7 +542,9 @@ class ProductController extends Controller
         // Purchase returns
         $pReturned = 0;
         $purchaseReturnsList = \Illuminate\Support\Facades\DB::table('purchase_return_items as pri')
+            ->join('purchase_returns as pr', 'pr.id', '=', 'pri.purchase_return_id')
             ->where('pri.product_id', $product->id)
+            ->when($warehouseId, fn ($q) => $q->where('pr.warehouse_id', $warehouseId))
             ->select('pri.qty', 'pri.color')
             ->get();
         foreach ($purchaseReturnsList as $prItem) {
@@ -526,6 +556,7 @@ class ProductController extends Controller
         // Sales
         $salesList = \Illuminate\Support\Facades\DB::table('sale_items')
             ->where('product_id', $product->id)
+            ->when($warehouseId, fn ($q) => $q->where('warehouse_id', $warehouseId))
             ->select('total_pieces', 'color')
             ->get();
         $sold = 0;
@@ -539,6 +570,7 @@ class ProductController extends Controller
         $returnsList = \Illuminate\Support\Facades\DB::table('sale_return_items as sri')
             ->join('sale_returns as sr', 'sr.id', '=', 'sri.sale_return_id')
             ->where('sri.product_id', $product->id)
+            ->when($warehouseId, fn ($q) => $q->where('sri.warehouse_id', $warehouseId))
             ->select('sri.qty', 'sri.color', 'sr.sale_id')
             ->get();
         $saleIds = $returnsList->pluck('sale_id')->unique()->toArray();
@@ -566,6 +598,7 @@ class ProductController extends Controller
         $samplesList = \Illuminate\Support\Facades\DB::table('medical_sample_items as msi')
             ->join('medical_samples as ms', 'ms.id', '=', 'msi.medical_sample_id')
             ->where('msi.product_id', $product->id)
+            ->when($warehouseId, fn ($q) => $q->where('ms.warehouse_id', $warehouseId))
             ->select('msi.qty', 'msi.variant_color')
             ->get();
         $sampleQty = 0;
@@ -584,7 +617,10 @@ class ProductController extends Controller
             }
         }
 
-        $vBalance = max(0, $initial + $purchased - $sold - $sampleQty + $returnedQty - $pReturned);
+        $whMovementsList = self::fetchVariantWarehouseMovements((int) $product->id, $warehouseId);
+        $whMovementDelta = self::calculateVariantMovementDelta($whMovementsList, $liveVariant, $prodVariants);
+
+        $vBalance = max(0, $initial + $purchased - $sold - $sampleQty + $returnedQty - $pReturned + $whMovementDelta);
 
         if ($isCartonMode && $vPpb > 1) {
             $vBoxes = (int) floor($vBalance / $vPpb);
@@ -606,7 +642,7 @@ class ProductController extends Controller
 
         // 1. If product has variants and variantData is provided, calculate live variant stock
         if (!empty($product->color) && !empty($variantData)) {
-            $variantStock = self::calculateLiveVariantStock($product, $variantData);
+            $variantStock = self::calculateLiveVariantStock($product, $variantData, $warehouseId);
             if ($variantStock !== null) {
                 return $variantStock;
             }
@@ -625,8 +661,7 @@ class ProductController extends Controller
                     $stk = $selWs->quantity * $ppb;
                 }
             }
-        }
-        if ($stk == 0 && $product->warehouseStocks && $product->warehouseStocks->count() > 0) {
+        } elseif ($product->warehouseStocks && $product->warehouseStocks->count() > 0) {
             $stk = (float) $product->warehouseStocks->sum('total_pieces');
         }
 
@@ -1986,5 +2021,57 @@ class ProductController extends Controller
         }
 
         return $colorSizeMatch;
+    }
+
+    /**
+     * Fetch warehouse-scoped opening, transfer, adjustment, manual edit, and stock closing movements.
+     */
+    protected static function fetchVariantWarehouseMovements(int $productId, ?int $warehouseId = null)
+    {
+        return DB::table('stock_movements')
+            ->where('product_id', $productId)
+            ->when($warehouseId, fn ($q) => $q->where('warehouse_id', $warehouseId))
+            ->whereIn('ref_type', ['OPENING', 'TRANSFER_IN', 'TRANSFER_OUT', 'STOCK_CLOSING', 'STOCK_ADJUSTMENT', 'ADJ', 'MANUAL_EDIT_MODAL'])
+            ->select('qty', 'ref_type', 'note')
+            ->get();
+    }
+
+    /**
+     * Attribute non-item-level warehouse stock movements (opening/transfers/adjustments/closings) to a variant.
+     */
+    protected static function calculateVariantMovementDelta($movementsList, array $variant, array $allVariants): float
+    {
+        if (! $movementsList || count($movementsList) === 0) {
+            return 0.0;
+        }
+
+        $variantsTotal = count($allVariants);
+        if ($variantsTotal <= 1) {
+            return (float) collect($movementsList)->sum('qty');
+        }
+
+        $isBaseVariant = ! empty($variant['is_base_variant']) || $variant === ($allVariants[0] ?? null);
+        $vName = strtolower(trim((string) ($variant['name'] ?? '')));
+        $vSize = strtolower(trim((string) ($variant['size'] ?? '')));
+        $vColor = strtolower(trim((string) ($variant['color'] ?? '')));
+        $vBarcode = trim((string) ($variant['barcode'] ?? ''));
+
+        $delta = 0.0;
+        foreach ($movementsList as $mItem) {
+            $note = (string) ($mItem->note ?? '');
+            if (preg_match('/Variant:\s*([^|]+)/i', $note, $match)) {
+                $noteVar = strtolower(trim($match[1]));
+                $matched = ($vName !== '' && ($noteVar === $vName || str_contains($noteVar, $vName)))
+                    || ($vSize !== '' && $vSize !== '-' && str_contains($noteVar, $vSize) && ($vColor === '' || $vColor === '-' || str_contains($noteVar, $vColor)))
+                    || ($vBarcode !== '' && str_contains($note, "[{$vBarcode}]"));
+                if ($matched) {
+                    $delta += (float) $mItem->qty;
+                }
+            } elseif ($isBaseVariant) {
+                $delta += (float) $mItem->qty;
+            }
+        }
+
+        return $delta;
     }
 }

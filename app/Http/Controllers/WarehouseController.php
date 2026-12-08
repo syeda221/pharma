@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
+use App\Models\Zone;
 use Illuminate\Http\Request;
 
 class WarehouseController extends Controller
@@ -13,71 +14,97 @@ class WarehouseController extends Controller
     {
         $productId = $request->input('product_id');
 
-        // Get all warehouses first
-        $allWarehouses = Warehouse::all();
-        
+        // Get all warehouses with their linked zone
+        $allWarehouses = Warehouse::with('zone')->orderBy('id')->get();
+
         // Get stock entries for this product
         $warehouseStocks = WarehouseStock::with(['stockWarehouse', 'product'])
             ->where('product_id', $productId)
             ->get()
             ->keyBy('warehouse_id');
 
-        $response = $allWarehouses->map(function ($warehouse) use ($warehouseStocks, $productId) {
+        $product = \App\Models\Product::find($productId);
+        $defaultPpb = ($product && $product->pieces_per_box > 0) ? (float) $product->pieces_per_box : 1.0;
+        $defaultSizeMode = $product ? ($product->size_mode ?? 'std') : 'std';
+
+        $response = $allWarehouses->map(function ($warehouse) use ($warehouseStocks, $defaultPpb, $defaultSizeMode) {
             $ws = $warehouseStocks->get($warehouse->id);
-            $stockVal = 0;
-            
+            $stockVal = 0.0;
+            $ppb = $defaultPpb;
+
             if ($ws) {
-                $ppb = ($ws->product && $ws->product->pieces_per_box > 0) ? $ws->product->pieces_per_box : 1;
-                
-                // Trust total_pieces as the absolute source of truth, fallback to quantity * ppb only if total_pieces is 0
+                $ppb = ($ws->product && $ws->product->pieces_per_box > 0) ? (float) $ws->product->pieces_per_box : $defaultPpb;
+
                 if ($ws->total_pieces != 0) {
-                     $stockVal = $ws->total_pieces;
-                } else {
-                     $stockVal = $ws->quantity * $ppb;
+                    $stockVal = (float) $ws->total_pieces;
+                } elseif ($ws->quantity != 0) {
+                    $stockVal = (float) $ws->quantity * $ppb;
                 }
             }
 
             return [
                 'warehouse_id' => $warehouse->id,
                 'warehouse_name' => $warehouse->warehouse_name,
-                'stock' => $stockVal, // Total pieces
-                'boxes' => $ws ? ($stockVal / $ppb) : 0, // Dynamically calculated box quantity to prevent rounding errors
-                'ppb' => $ws && $ws->product ? $ws->product->pieces_per_box : 1,
-                'size_mode' => $ws && $ws->product ? $ws->product->size_mode : 'std',
+                'zone_id' => $warehouse->zone_id,
+                'zone_name' => $warehouse->zone?->zone,
+                'display_name' => $warehouse->display_name,
+                'stock' => $stockVal,
+                'boxes' => $ppb > 0 ? ($stockVal / $ppb) : 0,
+                'ppb' => $ppb,
+                'size_mode' => $ws && $ws->product ? ($ws->product->size_mode ?? $defaultSizeMode) : $defaultSizeMode,
             ];
         });
 
         return response()->json($response);
     }
 
-    // VendorController.php aur WarehouseController.php same hoga
     public function index()
     {
         if (! auth()->user()->can('warehouse.view')) {
             abort(403, 'Unauthorized action.');
         }
-        $warehouses = Warehouse::with('user')->get(); // ya $warehouses = Warehouse::all();
+        $warehouses = Warehouse::with(['user', 'zone'])->orderBy('id')->get();
+        $zones = Zone::orderBy('zone')->get();
 
-        return view('admin_panel.warehouses.index', compact('warehouses')); // ya warehouses.index
+        return view('admin_panel.warehouses.index', compact('warehouses', 'zones'));
     }
 
     public function store(Request $request)
     {
-        if ($request->id) {
-            if (! auth()->user()->can('warehouse.edit')) {
-                return back()->with('error', 'Unauthorized action.');
-            }
-            Warehouse::findOrFail($request->id)->update($request->all());
+        $isEdit = (bool) $request->id;
+        if ($isEdit && ! auth()->user()->can('warehouse.edit')) {
+            return back()->with('error', 'Unauthorized action.');
+        }
+        if (! $isEdit && ! auth()->user()->can('warehouse.create')) {
+            return back()->with('error', 'Unauthorized action.');
+        }
+
+        $validated = $request->validate([
+            'id' => 'nullable|exists:warehouses,id',
+            'warehouse_name' => 'required|string|max:255',
+            'zone_id' => 'nullable|exists:zones,id',
+            'location' => 'nullable|string|max:255',
+            'remarks' => 'nullable|string|max:1000',
+        ]);
+
+        $payload = [
+            'warehouse_name' => $validated['warehouse_name'],
+            'zone_id' => $validated['zone_id'] ?: null,
+            'location' => $validated['location'] ?? null,
+            'remarks' => $validated['remarks'] ?? null,
+        ];
+
+        if ($isEdit) {
+            Warehouse::findOrFail($request->id)->update($payload);
 
             return back()->with('success', 'Warehouse Updated Successfully');
-        } else {
-            if (! auth()->user()->can('warehouse.create')) {
-                return back()->with('error', 'Unauthorized action.');
-            }
-            Warehouse::create($request->all());
-
-            return back()->with('success', 'Warehouse Created Successfully');
         }
+
+        $payload['branch_id'] = auth()->user()->branch_id ?? 1;
+        $payload['creater_id'] = auth()->id();
+        Warehouse::create($payload);
+
+        return back()->with('success', 'Warehouse Created Successfully');
     }
 
     public function delete($id)

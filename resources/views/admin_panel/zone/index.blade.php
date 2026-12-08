@@ -23,6 +23,7 @@
                                             <tr>
                                                 <th class="text-center">Id</th>
                                                 <th class="text-center">Zone</th>
+                                                <th class="text-center">Linked Warehouse / Store</th>
                                                 <th class="text-center">Action</th>
                                             </tr>
                                         </thead>
@@ -31,6 +32,13 @@
                                                 <tr id="row-{{ $zone->id }}">
                                                     <td class="id">{{ $zone->id }}</td>
                                                     <td class="zone">{{ $zone->zone }}</td>
+                                                    <td>
+                                                        @if ($zone->warehouse)
+                                                            <span class="badge badge-success">{{ $zone->warehouse->warehouse_name }}</span>
+                                                        @else
+                                                            <span class="badge badge-light text-muted border">Not Linked</span>
+                                                        @endif
+                                                    </td>
                                                     <td>
                                                         @include('admin_panel.partials.action_buttons', [
                                                             'editRoute' => route('zone.edit', $zone->id),
@@ -73,6 +81,19 @@
                             <label class="form-label">Zone</label>
                             <input type="text" name="zone" class="form-control" required />
                         </div>
+                        <div class="mb-3">
+                            <label class="form-label">Link Existing Warehouse (Optional)</label>
+                            <select name="warehouse_id" class="form-control">
+                                <option value="">-- Create / Keep Separate --</option>
+                                @foreach ($warehouses as $wh)
+                                    <option value="{{ $wh->id }}">{{ $wh->warehouse_name }} {{ $wh->zone ? '(Linked: '.$wh->zone->zone.')' : '' }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="form-check">
+                            <input type="checkbox" class="form-check-input" name="auto_create_warehouse" value="1" id="autoCreateWarehouseCreate" checked>
+                            <label class="form-check-label" for="autoCreateWarehouseCreate">Auto-create dedicated Stock Store for this Zone if none linked</label>
+                        </div>
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
@@ -99,6 +120,19 @@
                         <div class="mb-3">
                             <label class="form-label">Zone</label>
                             <input type="text" name="zone" class="form-control" id="edit_zone" required />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Linked Warehouse / Store</label>
+                            <select name="warehouse_id" class="form-control" id="edit_warehouse_id">
+                                <option value="">-- Not Linked --</option>
+                                @foreach ($warehouses as $wh)
+                                    <option value="{{ $wh->id }}">{{ $wh->warehouse_name }} {{ $wh->zone ? '(Currently: '.$wh->zone->zone.')' : '' }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="form-check">
+                            <input type="checkbox" class="form-check-input" name="auto_create_warehouse" value="1" id="autoCreateWarehouseEdit">
+                            <label class="form-check-label" for="autoCreateWarehouseEdit">Auto-create Store if none linked</label>
                         </div>
                     </div>
                     <div class="modal-footer">
@@ -158,6 +192,8 @@
                 $.get("{{ url('zones/edit') }}/" + id, function(res) {
                     $('#edit_id').val(res.id);
                     $('#edit_zone').val(res.zone);
+                    $('#edit_warehouse_id').val(res.warehouse ? res.warehouse.id : '');
+                    $('#autoCreateWarehouseEdit').prop('checked', false);
                     $('#editModal').modal('show');
                 });
             });

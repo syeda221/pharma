@@ -36,7 +36,7 @@
                 @endif
             </div>
             <div class="text-muted small mt-1">
-                Warehouse: <strong>{{ $closing->warehouse->warehouse_name ?? 'Main' }}</strong> | 
+                Warehouse: <strong>{{ $closing->warehouse ? $closing->warehouse->display_name : 'Main' }}</strong> | 
                 Audit Date: <strong>{{ \Carbon\Carbon::parse($closing->closing_date)->format('d-M-Y') }}</strong> | 
                 Audited By: <strong>{{ $closing->creator->name ?? 'Admin' }}</strong>
             </div>

@@ -947,6 +947,8 @@
                                                     @can('stock.closing.view')
                                                         <li><a href="{{ route('stock-closing.index') }}"><i
                                                                     class="fas fa-clipboard-check"></i> Stock Closing</a></li>
+                                                        <li><a href="{{ route('stock-closing.zone-summary') }}"><i
+                                                                    class="fas fa-chart-bar"></i> Zone Stock Statement</a></li>
                                                     @endcan
                                                 </ul>
                                             </div>

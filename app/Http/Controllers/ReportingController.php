@@ -148,7 +148,7 @@ class ReportingController extends Controller
                         ->where('product_id', $product->id)
                         ->where('type', 'sale_return');
                     if ($warehouseId && $warehouseId !== 'all') {
-                        $retQuery->where('note', 'like', "%Warehouse #{$warehouseId}%");
+                        $retQuery->where('warehouse_id', $warehouseId);
                     }
                     if ($dateFrom) $retQuery->whereDate('created_at', '>=', $dateFrom);
                     if ($dateTo)   $retQuery->whereDate('created_at', '<=', $dateTo);
@@ -170,10 +170,10 @@ class ReportingController extends Controller
                         ->where('product_id', $product->id)
                         ->where('type', 'adjustment')
                         ->where(function($q) {
-                            $q->whereNull('ref_type')->orWhere('ref_type', '!=', 'INIT');
+                            $q->whereNull('ref_type')->orWhereNotIn('ref_type', ['INIT', 'OPENING']);
                         });
                     if ($warehouseId && $warehouseId !== 'all') {
-                        $adjQuery->where('note', 'like', "%Warehouse #{$warehouseId}%");
+                        $adjQuery->where('warehouse_id', $warehouseId);
                     }
                     if ($dateFrom) $adjQuery->whereDate('created_at', '>=', $dateFrom);
                     if ($dateTo)   $adjQuery->whereDate('created_at', '<=', $dateTo);
@@ -241,7 +241,12 @@ class ReportingController extends Controller
                     $purchasesList = $purchasesQuery->select('pi.qty', 'pi.unit', 'pi.pieces_per_box', 'pi.boxes_qty', 'pi.loose_qty', 'pi.line_total', 'pi.color')->get();
 
                     // Fetch all purchase returns
-                    $pReturnsQuery = DB::table('purchase_return_items as pri')->where('pri.product_id', $product->id);
+                    $pReturnsQuery = DB::table('purchase_return_items as pri')
+                        ->join('purchase_returns as pr', 'pr.id', '=', 'pri.purchase_return_id')
+                        ->where('pri.product_id', $product->id);
+                    if ($warehouseId && $warehouseId !== 'all') {
+                        $pReturnsQuery->where('pr.warehouse_id', $warehouseId);
+                    }
                     if ($dateFrom) $pReturnsQuery->whereDate('pri.created_at', '>=', $dateFrom);
                     if ($dateTo)   $pReturnsQuery->whereDate('pri.created_at', '<=', $dateTo);
                     $purchaseReturnsList = $pReturnsQuery->select('pri.qty', 'pri.line_total', 'pri.color')->get();
@@ -251,14 +256,35 @@ class ReportingController extends Controller
                         ->where('product_id', $product->id)
                         ->where('type', 'adjustment')
                         ->where(function($q) {
-                            $q->whereNull('ref_type')->orWhere('ref_type', '!=', 'INIT');
+                            $q->whereNull('ref_type')->orWhereNotIn('ref_type', ['INIT', 'OPENING']);
                         });
                     if ($warehouseId && $warehouseId !== 'all') {
-                        $adjQuery->where('note', 'like', "%Warehouse #{$warehouseId}%");
+                        $adjQuery->where('warehouse_id', $warehouseId);
                     }
                     if ($dateFrom) $adjQuery->whereDate('created_at', '>=', $dateFrom);
                     if ($dateTo)   $adjQuery->whereDate('created_at', '<=', $dateTo);
                     $adjList = $adjQuery->select('qty', 'note', 'ref_type')->get();
+
+                    // Fetch Zone / Warehouse Opening Stock Movements
+                    $openMovQuery = DB::table('stock_movements')
+                        ->where('product_id', $product->id)
+                        ->where('ref_type', 'OPENING');
+                    if ($warehouseId && $warehouseId !== 'all') {
+                        $openMovQuery->where('warehouse_id', $warehouseId);
+                    }
+                    if ($dateTo) $openMovQuery->whereDate('created_at', '<=', $dateTo);
+                    $openMovList = $openMovQuery->select('qty', 'note', 'ref_type')->get();
+
+                    // Fetch Inter-Warehouse Transfers
+                    $transferMovQuery = DB::table('stock_movements')
+                        ->where('product_id', $product->id)
+                        ->whereIn('ref_type', ['TRANSFER_IN', 'TRANSFER_OUT']);
+                    if ($warehouseId && $warehouseId !== 'all') {
+                        $transferMovQuery->where('warehouse_id', $warehouseId);
+                    }
+                    if ($dateFrom) $transferMovQuery->whereDate('created_at', '>=', $dateFrom);
+                    if ($dateTo)   $transferMovQuery->whereDate('created_at', '<=', $dateTo);
+                    $transferMovList = $transferMovQuery->select('qty', 'note', 'ref_type')->get();
 
                     // Fetch Medical Samples
                     $samplesQuery = DB::table('medical_sample_items as msi')
@@ -321,22 +347,30 @@ class ReportingController extends Controller
                         $adjustments    = $parentAdjustments / $factor;
                         $balance        = $parentClosing / $factor;
                     } else {
-                        // Initial Stock in Pieces
-                        $vRawStock = (string) ($v['stock'] ?? '0');
-                        if ($isCartonMode && $ppb > 1) {
-                            if (strpos($vRawStock, '.') !== false) {
-                                $parts = explode('.', $vRawStock);
-                                $boxes = (int) ($parts[0] ?? 0);
-                                $looseP = (int) ($parts[1] ?? 0);
-                                $initial = ($boxes * $ppb) + $looseP;
-                            } else {
-                                $initial = (float) $vRawStock * $ppb;
-                            }
-                        } else {
-                            $initial = (float) $vRawStock;
-                        }
-
+                        // Initial Stock in Pieces (product JSON initial belongs to main store #1; secondary/zone stores start from OPENING movements)
                         $variantsCount = count($parsedVariants);
+                        if ($warehouseId && $warehouseId !== 'all' && (int) $warehouseId !== 1) {
+                            $initial = 0.0;
+                        } else {
+                            $vRawStock = (string) ($v['stock'] ?? '0');
+                            if ($isCartonMode && $ppb > 1) {
+                                if (strpos($vRawStock, '.') !== false) {
+                                    $parts = explode('.', $vRawStock);
+                                    $boxes = (int) ($parts[0] ?? 0);
+                                    $looseP = (int) ($parts[1] ?? 0);
+                                    $initial = ($boxes * $ppb) + $looseP;
+                                } else {
+                                    $initial = (float) $vRawStock * $ppb;
+                                }
+                            } else {
+                                $initial = (float) $vRawStock;
+                            }
+                        }
+                        foreach ($openMovList as $openItem) {
+                            if ($this->matchVariantMovementNote($openItem, $v, $variantsCount, $parsedVariants[0] ?? null)) {
+                                $initial += (float) $openItem->qty;
+                            }
+                        }
                         // Purchased for variant
                         $purchased = 0; $purchaseAmount = 0;
                         foreach ($purchasesList as $pItem) {
@@ -395,11 +429,17 @@ class ReportingController extends Controller
                             }
                         }
 
-                        // Adjustments for variant
+                        // Adjustments & Transfers for variant
                         $adjustments = 0;
                         foreach ($adjList as $adjItem) {
-                            if ($this->matchAdjustmentToVariant($adjItem, $v)) {
+                            if ($this->matchVariantMovementNote($adjItem, $v, $variantsCount, $parsedVariants[0] ?? null)) {
                                 $adjustments += (float) $adjItem->qty;
+                            }
+                        }
+                        $transferNet = 0;
+                        foreach ($transferMovList as $trItem) {
+                            if ($this->matchVariantMovementNote($trItem, $v, $variantsCount, $parsedVariants[0] ?? null)) {
+                                $transferNet += (float) $trItem->qty;
                             }
                         }
 
@@ -411,7 +451,7 @@ class ReportingController extends Controller
                                 $sampleQty += (float) $smItem->qty;
                                 $sampleWosAmount += (float) $smItem->wos_line_total;
                             } elseif (empty($smItem->variant_color)) {
-                                if (!empty($v['is_base_variant']) || $v === $variants[0]) {
+                                if (!empty($v['is_base_variant']) || $v === ($parsedVariants[0] ?? null)) {
                                     $sampleQty += (float) $smItem->qty;
                                     $sampleWosAmount += (float) $smItem->wos_line_total;
                                 }
@@ -424,8 +464,8 @@ class ReportingController extends Controller
                             }
                         }
 
-                        // Balance in Total Pieces = Initial + Purchased - Sold - Samples + Returned - Purchased Returned + Adjustments
-                        $balance = $initial + $purchased - $sold - $sampleQty + $returnedQty - $pReturned + $adjustments;
+                        // Balance in Total Pieces = Initial + Purchased - Sold - Samples + Returned - Purchased Returned + Adjustments + Transfers
+                        $balance = $initial + $purchased - $sold - $sampleQty + $returnedQty - $pReturned + $adjustments + $transferNet;
                     }
 
                     // Weighted Average Purchase Price
@@ -559,9 +599,9 @@ class ReportingController extends Controller
                 // Returned qty
                 $retQuery = DB::table('stock_movements')
                     ->where('product_id', $product->id)
-                    ->where('type', 'sale_return');
+                    ->whereIn('ref_type', ['SALE_RETURN', 'sale_return']);
                 if ($warehouseId && $warehouseId !== 'all') {
-                    $retQuery->where('note', 'like', "%Warehouse #{$warehouseId}%");
+                    $retQuery->where('warehouse_id', $warehouseId);
                 }
                 if ($dateFrom) $retQuery->whereDate('created_at', '>=', $dateFrom);
                 if ($dateTo)   $retQuery->whereDate('created_at', '<=', $dateTo);
@@ -583,14 +623,25 @@ class ReportingController extends Controller
                     ->where('product_id', $product->id)
                     ->where('type', 'adjustment')
                     ->where(function($q) {
-                        $q->whereNull('ref_type')->orWhere('ref_type', '!=', 'INIT');
+                        $q->whereNull('ref_type')->orWhereNotIn('ref_type', ['INIT', 'OPENING']);
                     });
                 if ($warehouseId && $warehouseId !== 'all') {
-                    $adjQuery->where('note', 'like', "%Warehouse #{$warehouseId}%");
+                    $adjQuery->where('warehouse_id', $warehouseId);
                 }
                 if ($dateFrom) $adjQuery->whereDate('created_at', '>=', $dateFrom);
                 if ($dateTo)   $adjQuery->whereDate('created_at', '<=', $dateTo);
                 $adjustments = (float) $adjQuery->sum('qty');
+
+                // Transfer Net
+                $transferQuery = DB::table('stock_movements')
+                    ->where('product_id', $product->id)
+                    ->whereIn('ref_type', ['TRANSFER_IN', 'TRANSFER_OUT']);
+                if ($warehouseId && $warehouseId !== 'all') {
+                    $transferQuery->where('warehouse_id', $warehouseId);
+                }
+                if ($dateFrom) $transferQuery->whereDate('created_at', '>=', $dateFrom);
+                if ($dateTo)   $transferQuery->whereDate('created_at', '<=', $dateTo);
+                $transferNet = (float) $transferQuery->sum('qty');
 
                 // Medical Samples
                 $sampleQuery = DB::table('medical_sample_items as msi')
@@ -605,7 +656,7 @@ class ReportingController extends Controller
                 $sampleWos = (float) $sampleQuery->sum('msi.wos_line_total');
 
                 // Opening stock
-                $initial = max(0, $balance - $purchased + $sold - $returnedQty + $pReturned - $adjustments);
+                $initial = max(0, $balance - $purchased + $sold - $returnedQty + $pReturned - $adjustments - $transferNet);
 
                 // Weighted Average Purchase Price
                 $initialAmount  = $initial * $productPurchPrice;
@@ -3679,6 +3730,42 @@ class ReportingController extends Controller
         }
 
         return $sizeMatch && $colorMatch;
+    }
+
+    /**
+     * Match a warehouse stock_movement row (opening, transfer, adjustment, closing) to a product variant.
+     */
+    private function matchVariantMovementNote($movItem, $variant, int $variantsCount, $baseVariant = null): bool
+    {
+        if (isset($movItem->ref_type) && $movItem->ref_type === 'INIT') {
+            return false;
+        }
+        if ($variantsCount <= 1) {
+            return true;
+        }
+
+        $note = (string) ($movItem->note ?? '');
+        if (preg_match('/Variant:\s*([^|]+)/i', $note, $m)) {
+            $noteVar = strtolower(trim($m[1]));
+            $vName = strtolower(trim((string) ($variant['name'] ?? '')));
+            $vSize = strtolower(trim((string) ($variant['size'] ?? '')));
+            $vColor = strtolower(trim((string) ($variant['color'] ?? '')));
+            $vBarcode = trim((string) ($variant['barcode'] ?? ''));
+
+            if (($vName !== '' && ($noteVar === $vName || str_contains($noteVar, $vName)))
+                || ($vSize !== '' && $vSize !== '-' && str_contains($noteVar, $vSize) && ($vColor === '' || $vColor === '-' || str_contains($noteVar, $vColor)))
+                || ($vBarcode !== '' && str_contains($note, "[{$vBarcode}]"))) {
+                return true;
+            }
+            return false;
+        }
+
+        if ($this->matchAdjustmentToVariant($movItem, $variant)) {
+            return true;
+        }
+
+        // Un-tagged warehouse-level opening/transfer/manual movements allocate to the base variant
+        return ! empty($variant['is_base_variant']) || ($baseVariant !== null && $variant === $baseVariant);
     }
 
     /**

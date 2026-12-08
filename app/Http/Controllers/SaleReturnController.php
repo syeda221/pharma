@@ -549,6 +549,7 @@ class SaleReturnController extends Controller
                 // Stock Movement (IN - goods returned to warehouse)
                 $movements[] = [
                     'product_id' => $productId,
+                    'warehouse_id' => (int) $validated['warehouse_id'],
                     'type' => 'in',
                     'qty' => $stockQty,
                     'ref_type' => 'SALE_RETURN',

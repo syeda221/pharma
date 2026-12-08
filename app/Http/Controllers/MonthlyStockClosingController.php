@@ -39,20 +39,20 @@ class MonthlyStockClosingController extends Controller
     {
         $user = auth()->user();
 
-        if ($user->email === 'admin@admin.com' || $user->hasRole('Super Admin') || $user->hasRole('Admin') || $user->can('warehouse.view')) {
-            return Warehouse::orderBy('warehouse_name')->get();
+        if ($user->email === 'admin@admin.com' || $user->hasRole('Super Admin') || $user->hasRole('Admin') || $user->can('warehouse.view') || $user->can('stock.closing.view')) {
+            return Warehouse::with('zone')->orderBy('warehouse_name')->get();
         }
 
         if (isset($user->warehouse_id) && $user->warehouse_id) {
-            return Warehouse::where('id', $user->warehouse_id)->get();
+            return Warehouse::with('zone')->where('id', $user->warehouse_id)->get();
         }
 
-        $userWarehouses = Warehouse::where('creater_id', $user->id)->get();
+        $userWarehouses = Warehouse::with('zone')->where('creater_id', $user->id)->get();
         if ($userWarehouses->count() > 0) {
             return $userWarehouses;
         }
 
-        return Warehouse::limit(1)->get();
+        return Warehouse::with('zone')->limit(1)->get();
     }
 
     /**
@@ -60,22 +60,37 @@ class MonthlyStockClosingController extends Controller
      */
     private function getMainWarehouse()
     {
-        return Warehouse::where('warehouse_name', 'like', '%main%')->first() 
-            ?: (Warehouse::where('id', 1)->first() ?: Warehouse::first());
+        return Warehouse::with('zone')->where('warehouse_name', 'like', '%main%')->first()
+            ?: (Warehouse::with('zone')->where('id', 1)->first() ?: Warehouse::with('zone')->first());
     }
 
     /**
-     * List historical Monthly Closings
+     * List historical Monthly Closings (Multi-Zone / Multi-Warehouse)
      */
     public function index(Request $request)
     {
         $this->checkPermission();
 
+        $warehouses = $this->getPermittedWarehouses();
+        $permittedIds = $warehouses->pluck('id')->all();
         $mainWarehouse = $this->getMainWarehouse();
-        $warehouseId = $mainWarehouse ? $mainWarehouse->id : 1;
 
-        $query = MonthlyStockClosing::with(['warehouse', 'creator'])
-            ->where('warehouse_id', $warehouseId);
+        $selectedWarehouseId = $request->filled('warehouse_id') && in_array((int) $request->warehouse_id, $permittedIds)
+            ? (int) $request->warehouse_id
+            : null;
+        $selectedWarehouse = $selectedWarehouseId ? $warehouses->firstWhere('id', $selectedWarehouseId) : null;
+
+        $baseScope = MonthlyStockClosing::whereIn('warehouse_id', $permittedIds);
+        if ($selectedWarehouseId) {
+            $baseScope->where('warehouse_id', $selectedWarehouseId);
+        }
+
+        $query = MonthlyStockClosing::with(['warehouse.zone', 'creator'])
+            ->whereIn('warehouse_id', $permittedIds);
+
+        if ($selectedWarehouseId) {
+            $query->where('warehouse_id', $selectedWarehouseId);
+        }
 
         if ($request->filled('closing_month')) {
             $query->where('closing_month', $request->closing_month);
@@ -96,15 +111,17 @@ class MonthlyStockClosingController extends Controller
 
         $closings = $query->latest('id')->paginate(15)->appends($request->query());
 
-        // Quick KPI Stats
-        $totalClosings = MonthlyStockClosing::where('warehouse_id', $warehouseId)->count();
-        $totalAdjusted = MonthlyStockClosing::where('warehouse_id', $warehouseId)->where('adjustment_mode', '!=', 'none')->count();
-        $thisMonthClosings = MonthlyStockClosing::where('warehouse_id', $warehouseId)
+        // Quick KPI Stats scoped to selected warehouse or all permitted warehouses
+        $totalClosings = (clone $baseScope)->count();
+        $totalAdjusted = (clone $baseScope)->where('adjustment_mode', '!=', 'none')->count();
+        $thisMonthClosings = (clone $baseScope)
             ->where('closing_month', now()->format('Y-m'))
             ->count();
 
         return view('admin_panel.stock_closing.index', compact(
             'closings',
+            'warehouses',
+            'selectedWarehouse',
             'mainWarehouse',
             'totalClosings',
             'totalAdjusted',
@@ -119,13 +136,23 @@ class MonthlyStockClosingController extends Controller
     {
         $this->checkPermission();
 
-        $mainWarehouse = $this->getMainWarehouse();
+        $warehouses = $this->getPermittedWarehouses();
+        $permittedIds = $warehouses->pluck('id')->all();
+
+        $selectedWhId = $request->filled('warehouse_id') && in_array((int) $request->warehouse_id, $permittedIds)
+            ? (int) $request->warehouse_id
+            : ($warehouses->first()?->id ?? 1);
+
+        $mainWarehouse = $warehouses->firstWhere('id', $selectedWhId) ?: $this->getMainWarehouse();
         $categories = Category::orderBy('name')->get();
         $brands     = Brand::orderBy('name')->get();
 
-        $currentMonth = now()->format('Y-m');
+        $currentMonth = ($request->filled('month') && preg_match('/^\d{4}-\d{2}$/', $request->month))
+            ? $request->month
+            : now()->format('Y-m');
 
         return view('admin_panel.stock_closing.create', compact(
+            'warehouses',
             'mainWarehouse',
             'categories',
             'brands',
@@ -140,8 +167,18 @@ class MonthlyStockClosingController extends Controller
     {
         $this->checkPermission();
 
-        $mainWarehouse = $this->getMainWarehouse();
-        $warehouseId = $mainWarehouse ? $mainWarehouse->id : 1;
+        $warehouses = $this->getPermittedWarehouses();
+        $permittedIds = $warehouses->pluck('id')->all();
+
+        $requestedWhId = (int) $request->query('warehouse_id', 0);
+        if ($requestedWhId && ! in_array($requestedWhId, $permittedIds)) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized warehouse selection.'], 403);
+        }
+
+        $warehouse = $requestedWhId
+            ? $warehouses->firstWhere('id', $requestedWhId)
+            : ($this->getMainWarehouse() ?: $warehouses->first());
+        $warehouseId = $warehouse ? $warehouse->id : 1;
 
         $reportingRequest = new Request([
             'warehouse_id' => $warehouseId,
@@ -185,21 +222,21 @@ class MonthlyStockClosingController extends Controller
         return response()->json([
             'success'        => true,
             'warehouse_id'   => $warehouseId,
-            'warehouse_name' => $mainWarehouse->warehouse_name ?? 'Main Store',
+            'warehouse_name' => $warehouse ? $warehouse->display_name : 'Main Store',
             'total_items'    => count($items),
             'items'          => $items
         ]);
     }
 
     /**
-     * Check if a closing already exists for the given month
+     * Check if a closing already exists for the given month and warehouse
      */
     public function checkMonthClosing(Request $request)
     {
         $this->checkPermission();
         $month = $request->query('month');
-        $mainWarehouse = $this->getMainWarehouse();
-        $warehouseId = $mainWarehouse ? $mainWarehouse->id : 1;
+        $warehouses = $this->getPermittedWarehouses();
+        $warehouseId = (int) ($request->query('warehouse_id') ?: ($this->getMainWarehouse()?->id ?? ($warehouses->first()?->id ?? 1)));
 
         $existing = MonthlyStockClosing::where('warehouse_id', $warehouseId)
             ->where('closing_month', $month)
@@ -213,7 +250,7 @@ class MonthlyStockClosingController extends Controller
                 'closing_date' => $existing->closing_date,
                 'edit_url'     => route('stock-closing.edit', $existing->id),
                 'show_url'     => route('stock-closing.show', $existing->id),
-                'message'      => "A monthly stock closing for {$month} already exists ({$existing->closing_code} on {$existing->closing_date}). You can edit the existing audit instead of creating a duplicate."
+                'message'      => "A monthly stock closing for {$month} already exists in this store ({$existing->closing_code} on {$existing->closing_date}). You can edit the existing audit instead of creating a duplicate."
             ]);
         }
 
@@ -254,33 +291,49 @@ class MonthlyStockClosingController extends Controller
             'items.*.is_adjusted'         => 'nullable',
         ]);
 
-        // Duplicate month prevention
+        // Duplicate month prevention scoped strictly to selected warehouse
+        $warehouseId = (int) $request->warehouse_id;
         $month = $request->closing_month;
-        $existing = MonthlyStockClosing::where('warehouse_id', $defaultWhId)
+        $existing = MonthlyStockClosing::where('warehouse_id', $warehouseId)
             ->where('closing_month', $month)
             ->first();
 
         if ($existing) {
             return response()->json([
                 'success'    => false,
-                'message'    => "A monthly stock closing for {$month} already exists ({$existing->closing_code}). Please edit the existing closing or select another month.",
+                'message'    => "A monthly stock closing for {$month} already exists for this warehouse ({$existing->closing_code}). Please edit the existing closing or select another month.",
                 'closing_id' => $existing->id,
                 'edit_url'   => route('stock-closing.edit', $existing->id),
             ], 422);
         }
 
         try {
-            $closing = DB::transaction(function () use ($request, $defaultWhId) {
+            $closing = DB::transaction(function () use ($request, $warehouseId) {
                 $user = auth()->user();
-                $warehouseId = $request->warehouse_id ?: $defaultWhId;
                 $month = $request->closing_month;
                 $adjMode = $request->adjustment_mode;
                 $reasonType = $request->reason_type ?: 'Physical Count Correction';
                 $remarks = $request->remarks ?: '';
+                $movementTs = \Carbon\Carbon::parse($request->closing_date)->isToday()
+                    ? now()
+                    : \Carbon\Carbon::parse($request->closing_date)->endOfDay();
 
-                // Generate closing code: MSC-YYYYMM-XXXX
-                $count = MonthlyStockClosing::where('closing_month', $month)->count() + 1;
-                $closingCode = 'MSC-' . str_replace('-', '', $month) . '-' . str_pad($count, 3, '0', STR_PAD_LEFT);
+                // Collision-safe closing code: MSC-YYYYMM-XXX
+                $prefix = 'MSC-' . str_replace('-', '', $month) . '-';
+                $existingCodes = MonthlyStockClosing::where('closing_code', 'like', "{$prefix}%")
+                    ->lockForUpdate()
+                    ->pluck('closing_code');
+                $maxSeq = 0;
+                foreach ($existingCodes as $code) {
+                    if (preg_match('/(\d+)$/', (string) $code, $m)) {
+                        $maxSeq = max($maxSeq, (int) $m[1]);
+                    }
+                }
+                $nextSeq = $maxSeq + 1;
+                do {
+                    $closingCode = $prefix . str_pad($nextSeq, 3, '0', STR_PAD_LEFT);
+                    $nextSeq++;
+                } while (MonthlyStockClosing::where('closing_code', $closingCode)->lockForUpdate()->exists());
 
                 $closing = MonthlyStockClosing::create([
                     'closing_code'          => $closingCode,
@@ -385,12 +438,13 @@ class MonthlyStockClosingController extends Controller
 
                         DB::table('stock_movements')->insert([
                             'product_id'   => $productId,
+                            'warehouse_id' => $warehouseId,
                             'type'         => 'adjustment',
                             'qty'          => $variancePieces,
                             'ref_type'     => 'STOCK_CLOSING',
                             'ref_id'       => $closing->id,
                             'note'         => $movementNote,
-                            'created_at'   => now(),
+                            'created_at'   => $movementTs,
                             'updated_at'   => now(),
                         ]);
 
@@ -489,7 +543,7 @@ class MonthlyStockClosingController extends Controller
     {
         $this->checkPermission();
 
-        $closing = MonthlyStockClosing::with(['warehouse', 'creator', 'items.product.category_relation', 'items.product.unit'])
+        $closing = MonthlyStockClosing::with(['warehouse.zone', 'creator', 'items.product.category_relation', 'items.product.unit'])
             ->findOrFail($id);
 
         return view('admin_panel.stock_closing.show', compact('closing'));
@@ -503,9 +557,9 @@ class MonthlyStockClosingController extends Controller
         $this->checkPermission();
 
         $closing = MonthlyStockClosing::with([
-            'warehouse', 
-            'creator', 
-            'items.product.category_relation', 
+            'warehouse.zone',
+            'creator',
+            'items.product.category_relation',
             'items.product.unit'
         ])->findOrFail($id);
 
@@ -709,12 +763,13 @@ class MonthlyStockClosingController extends Controller
 
                         DB::table('stock_movements')->insert([
                             'product_id'   => $product->id,
+                            'warehouse_id' => $warehouseId,
                             'type'         => 'adjustment',
                             'qty'          => $variancePieces,
                             'ref_type'     => 'STOCK_CLOSING',
                             'ref_id'       => $closing->id,
                             'note'         => $movementNote,
-                            'created_at'   => now(),
+                            'created_at'   => \Carbon\Carbon::parse($request->closing_date)->isToday() ? now() : \Carbon\Carbon::parse($request->closing_date)->endOfDay(),
                             'updated_at'   => now(),
                         ]);
 
@@ -798,9 +853,183 @@ class MonthlyStockClosingController extends Controller
     {
         $this->checkPermission();
 
-        $closing = MonthlyStockClosing::with(['warehouse', 'creator', 'items.product.category_relation', 'items.product.unit'])
+        $closing = MonthlyStockClosing::with(['warehouse.zone', 'creator', 'items.product.category_relation', 'items.product.unit'])
             ->findOrFail($id);
 
         return view('admin_panel.stock_closing.print', compact('closing'));
+    }
+
+    /**
+     * Zone / Warehouse Monthly Stock Summary Sheet:
+     * Opening + Purchase - Purchase Return + Transfer In - Transfer Out - Sale + Sale Return +/- Adjustments = Remaining Closing
+     */
+    public function zoneStockSummary(Request $request)
+    {
+        $this->checkPermission();
+
+        $warehouses = $this->getPermittedWarehouses();
+        $permittedIds = $warehouses->pluck('id')->all();
+
+        $selectedWarehouseId = $request->filled('warehouse_id') && in_array((int) $request->warehouse_id, $permittedIds)
+            ? (int) $request->warehouse_id
+            : ($warehouses->first()?->id ?? 1);
+        $selectedWarehouse = $warehouses->firstWhere('id', $selectedWarehouseId) ?: Warehouse::with('zone')->find($selectedWarehouseId);
+
+        $month = ($request->filled('month') && preg_match('/^\d{4}-\d{2}$/', $request->month))
+            ? $request->month
+            : now()->format('Y-m');
+
+        $monthStart = \Carbon\Carbon::createFromFormat('Y-m', $month)->startOfMonth()->format('Y-m-d 00:00:00');
+        $monthEnd   = \Carbon\Carbon::createFromFormat('Y-m', $month)->endOfMonth()->format('Y-m-d 23:59:59');
+        $showZero   = $request->boolean('show_zero');
+        $search     = trim((string) $request->query('search', ''));
+
+        $productsQuery = Product::with(['unit', 'category_relation'])
+            ->where('is_active', true)
+            ->orderBy('item_name');
+        if ($search !== '') {
+            $productsQuery->where(function ($q) use ($search) {
+                $q->where('item_name', 'like', "%{$search}%")
+                    ->orWhere('item_code', 'like', "%{$search}%");
+            });
+        }
+        $products = $productsQuery->get();
+
+        $liveStocksMap = WarehouseStock::where('warehouse_id', $selectedWarehouseId)
+            ->get()
+            ->keyBy('product_id');
+
+        $movements = DB::table('stock_movements')
+            ->where('warehouse_id', $selectedWarehouseId)
+            ->where('created_at', '>=', $monthStart)
+            ->get(['product_id', 'type', 'qty', 'ref_type', 'created_at'])
+            ->groupBy('product_id');
+
+        $summaryRows = [];
+        $totals = [
+            'opening' => 0.0,
+            'purchased' => 0.0,
+            'transfer_in' => 0.0,
+            'transfer_out' => 0.0,
+            'sold' => 0.0,
+            'sale_return' => 0.0,
+            'purch_return' => 0.0,
+            'adjustments' => 0.0,
+            'closing' => 0.0,
+        ];
+
+        foreach ($products as $prod) {
+            $ppb = $prod->pieces_per_box > 0 ? (float) $prod->pieces_per_box : 1.0;
+            $ws = $liveStocksMap->get($prod->id);
+            $liveStock = 0.0;
+            if ($ws) {
+                $liveStock = (float) $ws->total_pieces != 0.0 ? (float) $ws->total_pieces : ((float) $ws->quantity * $ppb);
+            }
+
+            $prodMovs = $movements->get($prod->id, collect());
+            $afterMonthEnd = 0.0;
+
+            $openingAdded = 0.0;
+            $purchased = 0.0;
+            $purchReturn = 0.0;
+            $transferIn = 0.0;
+            $transferOut = 0.0;
+            $soldNet = 0.0;
+            $saleReturn = 0.0;
+            $adjustments = 0.0;
+
+            foreach ($prodMovs as $m) {
+                $qty = (float) $m->qty;
+                if ((string) $m->created_at > $monthEnd) {
+                    $afterMonthEnd += $qty;
+                    continue;
+                }
+
+                $ref = strtoupper((string) ($m->ref_type ?? ''));
+                if ($ref === 'OPENING') {
+                    $openingAdded += $qty;
+                } elseif (in_array($ref, ['PURCHASE', 'PURCHASE_EDIT', 'PURCHASE_DELETE', 'PO'])) {
+                    $purchased += $qty;
+                } elseif ($ref === 'PURCHASE_RETURN') {
+                    $purchReturn += abs($qty);
+                } elseif ($ref === 'TRANSFER_IN') {
+                    $transferIn += abs($qty);
+                } elseif ($ref === 'TRANSFER_OUT') {
+                    $transferOut += abs($qty);
+                } elseif (in_array($ref, ['SALE', 'SALE_IN', 'SO'])) {
+                    $soldNet += (-1 * $qty);
+                } elseif ($ref === 'SALE_RETURN') {
+                    $saleReturn += abs($qty);
+                } else {
+                    $adjustments += $qty;
+                }
+            }
+
+            $monthClosing = $liveStock - $afterMonthEnd;
+            $netNonOpening = $purchased - $purchReturn + $transferIn - $transferOut - $soldNet + $saleReturn + $adjustments;
+            $beforeMonthStart = $monthClosing - $openingAdded - $netNonOpening;
+            $openingTotal = $beforeMonthStart + $openingAdded;
+
+            $hasActivity = abs($openingTotal) > 0.0001 || abs($monthClosing) > 0.0001
+                || abs($purchased) > 0.0001 || abs($purchReturn) > 0.0001
+                || abs($transferIn) > 0.0001 || abs($transferOut) > 0.0001
+                || abs($soldNet) > 0.0001 || abs($saleReturn) > 0.0001
+                || abs($adjustments) > 0.0001;
+
+            if (! $showZero && ! $hasActivity) {
+                continue;
+            }
+
+            $totals['opening']      += $openingTotal;
+            $totals['purchased']    += $purchased;
+            $totals['purch_return'] += $purchReturn;
+            $totals['transfer_in']  += $transferIn;
+            $totals['transfer_out'] += $transferOut;
+            $totals['sold']         += $soldNet;
+            $totals['sale_return']  += $saleReturn;
+            $totals['adjustments']  += $adjustments;
+            $totals['closing']      += $monthClosing;
+
+            $summaryRows[] = [
+                'product_id'   => $prod->id,
+                'item_code'    => $prod->item_code,
+                'item_name'    => $prod->item_name,
+                'category'     => $prod->category_relation->name ?? 'General',
+                'unit_name'    => $prod->unit->name ?? 'Pcs',
+                'ppb'          => $ppb,
+                'opening'      => $openingTotal,
+                'purchased'    => $purchased,
+                'purch_return' => $purchReturn,
+                'transfer_in'  => $transferIn,
+                'transfer_out' => $transferOut,
+                'sold'         => $soldNet,
+                'sale_return'  => $saleReturn,
+                'adjustments'  => $adjustments,
+                'closing'      => $monthClosing,
+                'live_stock'   => $liveStock,
+            ];
+        }
+
+        $allWarehouseStocks = WarehouseStock::whereIn('warehouse_id', $permittedIds)
+            ->selectRaw('warehouse_id, COALESCE(SUM(total_pieces), 0) as total_pcs')
+            ->groupBy('warehouse_id')
+            ->pluck('total_pcs', 'warehouse_id');
+
+        $existingAudit = MonthlyStockClosing::where('warehouse_id', $selectedWarehouseId)
+            ->where('closing_month', $month)
+            ->first();
+
+        return view('admin_panel.stock_closing.zone_summary', compact(
+            'warehouses',
+            'selectedWarehouse',
+            'selectedWarehouseId',
+            'month',
+            'showZero',
+            'search',
+            'summaryRows',
+            'totals',
+            'allWarehouseStocks',
+            'existingAudit'
+        ));
     }
 }

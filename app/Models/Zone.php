@@ -13,6 +13,16 @@ class Zone extends Model
 
     public function customers()
     {
-        return $this->hasMany(Customer::class);
+        return $this->hasMany(Customer::class, 'zone');
+    }
+
+    public function warehouse()
+    {
+        return $this->hasOne(Warehouse::class, 'zone_id')->orderBy('id');
+    }
+
+    public function warehouses()
+    {
+        return $this->hasMany(Warehouse::class, 'zone_id')->orderBy('id');
     }
 }

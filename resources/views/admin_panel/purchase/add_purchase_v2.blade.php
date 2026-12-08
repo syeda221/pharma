@@ -425,6 +425,16 @@
                             <input type="text" name="purchase_date" class="form-control datepicker-custom" value="{{ date('Y-m-d') }}">
                         </div>
                         <div class="col-md-3">
+                            <label class="form-label fw-bold mb-1 text-primary small">
+                                <i class="bi bi-building-fill me-1"></i>District / Warehouse <span class="text-danger">*</span>
+                            </label>
+                            <select class="form-select select2" name="warehouse_id" id="purchaseWarehouseSelect" required>
+                                @foreach ($Warehouse as $w)
+                                    <option value="{{ $w->id }}" {{ $loop->first ? 'selected' : '' }}>{{ $w->display_name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-md-12 mt-2">
                             <label class="form-label fw-bold mb-1 text-muted small">M.Bill / Remarks</label>
                             <input type="text" class="form-control" name="note" id="remarks" placeholder="Optional notes...">
                         </div>
@@ -450,8 +460,6 @@
                             </div>
                         </div>
                     </div>
-
-                    <input type="hidden" name="warehouse_id" value="{{ $Warehouse->first()->id ?? 1 }}">
                 </div>
 
                 {{-- PURCHASE ITEMS (FULL WIDTH) --}}

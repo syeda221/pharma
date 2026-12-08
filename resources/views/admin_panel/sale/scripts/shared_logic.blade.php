@@ -53,6 +53,37 @@
         return parseFloat(str) || 0;
     }
 
+    function getActiveSaleWarehouseId() {
+        const sel = $('#saleWarehouseSelect').val();
+        if (sel) {
+            return sel;
+        }
+        return "{{ auth()->user()->warehouse_id ?? 1 }}";
+    }
+
+    function applySaleWarehouse(warehouseId) {
+        if (!warehouseId) return;
+        const whStr = String(warehouseId);
+        const $sel = $('#saleWarehouseSelect');
+        if ($sel.length && String($sel.val()) !== whStr) {
+            $sel.val(whStr);
+        }
+
+        $('#salesTableBody tr').each(function() {
+            const $row = $(this);
+            $row.find('.warehouse').val(whStr);
+            const pid = $row.find('.product-id-hidden').val();
+            if (pid) {
+                $row.find('.variant-stock-value').val('');
+                loadWarehousesForProduct($row, pid, whStr, true);
+            }
+        });
+    }
+
+    $(document).on('change', '#saleWarehouseSelect', function() {
+        applySaleWarehouse($(this).val());
+    });
+
     /* =========================================
        PRODUCT SELECT2
        ========================================= */
@@ -68,7 +99,8 @@
                 data: function(params) {
                     return {
                         term: params.term,
-                        page: params.page || 1
+                        page: params.page || 1,
+                        warehouse_id: getActiveSaleWarehouseId()
                     };
                 },
                 processResults: function(data, params) {
@@ -80,7 +112,7 @@
                         }
                     };
                 },
-                cache: true
+                cache: false
             },
             minimumInputLength: 0,
             templateResult: formatProduct,
@@ -164,7 +196,7 @@
     <!-- STOCK -->
     <td class="col-stock">
       <input type="text" class="form-control stock text-center input-readonly" readonly tabindex="-1">
-      <input type="hidden" class="warehouse" name="warehouse_id[]" value="{{ auth()->user()->warehouse_id ?? 1 }}">
+      <input type="hidden" class="warehouse" name="warehouse_id[]" value="${getActiveSaleWarehouseId()}">
       <input type="hidden" class="variant-stock-value">
     </td>
 
@@ -311,14 +343,13 @@
         });
     }
 
-    function loadWarehousesForProduct($row, productId, preSelectId = null) {
+    function loadWarehousesForProduct($row, productId, preSelectId = null, forceUpdateStock = false) {
         var $whInput = $row.find('.warehouse');
-        if (!$whInput.val()) {
-            $whInput.val("{{ auth()->user()->warehouse_id ?? 1 }}");
-        }
+        var activeWhId = preSelectId || getActiveSaleWarehouseId() || $whInput.val() || "{{ auth()->user()->warehouse_id ?? 1 }}";
+        $whInput.val(activeWhId);
 
         const variantStockVal = $row.find('.variant-stock-value').val();
-        if (variantStockVal !== '' && variantStockVal !== undefined) {
+        if (!forceUpdateStock && variantStockVal !== '' && variantStockVal !== undefined) {
             $row.find('.stock').val(variantStockVal);
             return;
         }
@@ -327,9 +358,9 @@
                 product_id: productId
             })
             .done(function(warehouses) {
-                var targetWhId = preSelectId || $whInput.val() || "{{ auth()->user()->warehouse_id ?? 1 }}";
+                var targetWhId = preSelectId || getActiveSaleWarehouseId() || $whInput.val() || "{{ auth()->user()->warehouse_id ?? 1 }}";
                 var validWarehouses = Array.isArray(warehouses) ? warehouses : [];
-                var matched = validWarehouses.find(function(w) { return w.warehouse_id == targetWhId; });
+                var matched = validWarehouses.find(function(w) { return String(w.warehouse_id) === String(targetWhId); });
                 if (!matched && validWarehouses.length > 0) {
                     matched = validWarehouses[0];
                 }
@@ -354,7 +385,7 @@
                     } else {
                         disp = matched.stock;
                     }
-                    if (!$row.find('.stock').val()) {
+                    if (forceUpdateStock || !$row.find('.stock').val()) {
                         $row.find('.stock').val(disp);
                     }
                 }
@@ -807,7 +838,7 @@
             const prodVal = $prod.val();
 
             if (!$wh.val()) {
-                $wh.val("{{ auth()->user()->warehouse_id ?? 1 }}");
+                $wh.val(getActiveSaleWarehouseId());
             }
 
             // If this row has no product selected:

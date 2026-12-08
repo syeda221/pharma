@@ -174,31 +174,41 @@
                     <h5 class="fw-bold text-dark mb-0 d-flex align-items-center">
                         <i class="fas fa-clipboard-check text-primary me-2"></i>Monthly Physical Stock Closing & Audit
                     </h5>
-                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1 fw-semibold" style="font-size: 11.5px; border-radius: 6px;">
-                        <i class="fas fa-warehouse me-1"></i>{{ $mainWarehouse->warehouse_name ?? 'Main Store' }}
+                    <span id="activeWarehouseBadge" class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1 fw-semibold" style="font-size: 11.5px; border-radius: 6px;">
+                        <i class="fas fa-warehouse me-1"></i>{{ $mainWarehouse ? $mainWarehouse->display_name : 'Main Store' }}
                     </span>
                 </div>
                 <div class="d-flex align-items-center gap-2">
+                    <a href="{{ route('stock-closing.zone-summary') }}" class="btn btn-outline-primary btn-sm px-3 fw-semibold" style="border-radius: 6px; font-size: .82rem;">
+                        <i class="fas fa-chart-bar me-1"></i> Zone Summary
+                    </a>
                     <a href="{{ route('stock-closing.index') }}" class="btn btn-outline-secondary btn-sm px-3 fw-semibold" style="border-radius: 6px; font-size: .82rem; border: 1.5px solid #cbd5e1;">
                         <i class="fas fa-history me-1"></i> Audit History
                     </a>
                 </div>
             </div>
 
-            {{-- Hidden Main Warehouse ID --}}
-            <input type="hidden" id="warehouseId" value="{{ $mainWarehouse->id }}">
-
             {{-- Filter Fields --}}
             <div class="row g-2 align-items-end">
                 <div class="col-md-3">
+                    <label class="form-label mb-1 fw-bold text-primary small">Zone / Warehouse <span class="text-danger">*</span></label>
+                    <select id="warehouseId" class="form-select form-select-sm fw-bold" style="height: 34px; border-radius: 6px; border: 1.5px solid #4f46e5;">
+                        @foreach($warehouses as $wh)
+                            <option value="{{ $wh->id }}" {{ ($mainWarehouse && $mainWarehouse->id == $wh->id) ? 'selected' : '' }}>
+                                {{ $wh->display_name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-2">
                     <label class="form-label mb-1 fw-bold text-secondary small">Closing Month <span class="text-danger">*</span></label>
                     <input type="month" id="closingMonthInput" class="form-control form-control-sm fw-bold" value="{{ $currentMonth }}" style="height: 34px; border-radius: 6px; border: 1.5px solid #64748b;">
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <label class="form-label mb-1 fw-bold text-secondary small">Audit Date <span class="text-danger">*</span></label>
                     <input type="date" id="closingDateInput" class="form-control form-control-sm fw-bold" value="{{ date('Y-m-d') }}" style="height: 34px; border-radius: 6px; border: 1.5px solid #64748b;">
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <label class="form-label mb-1 fw-bold text-secondary small">Category Filter</label>
                     <select id="categoryFilter" class="form-select form-select-sm select2" style="border: 1.5px solid #64748b;">
                         <option value="all">All Categories</option>
@@ -500,6 +510,13 @@ $(document).ready(function() {
 
     $('#closingMonthInput').on('change', function() {
         checkMonthDuplicate();
+    });
+
+    $('#warehouseId').on('change', function() {
+        let label = $(this).find('option:selected').text().trim();
+        $('#activeWarehouseBadge').html('<i class="fas fa-warehouse me-1"></i>' + $('<div>').text(label).html());
+        checkMonthDuplicate();
+        fetchWarehouseProducts();
     });
 
     // Run duplicate check on initial load

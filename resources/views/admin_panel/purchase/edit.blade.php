@@ -413,7 +413,7 @@
                                     @foreach ($Warehouse as $w)
                                         <option value="{{ $w->id }}"
                                             {{ $w->id == $purchase->warehouse_id ? 'selected' : '' }}>
-                                            {{ $w->warehouse_name }}
+                                            {{ $w->display_name }}
                                         </option>
                                     @endforeach
                                 </select>

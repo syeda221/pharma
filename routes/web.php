@@ -419,6 +419,10 @@ Route::middleware('auth')->group(function () {
         ->middleware('permission:warehouse.stock.view')
         ->name('warehouse_stock.edit-data');
 
+    Route::post('/warehouse-stock/opening', [WarehouseStockController::class, 'storeOpening'])
+        ->middleware('permission:warehouse.stock.create')
+        ->name('warehouse_stocks.opening.store');
+
     Route::resource('stock_transfers', StockTransferController::class)->middleware(['permission:stock.transfer.view']);
     
     // Stock Adjustments
@@ -430,6 +434,7 @@ Route::middleware('auth')->group(function () {
 
     // Monthly Physical Stock Closing & Audit
     Route::get('/stock-closing', [\App\Http\Controllers\MonthlyStockClosingController::class, 'index'])->name('stock-closing.index');
+    Route::get('/stock-closing/zone-summary', [\App\Http\Controllers\MonthlyStockClosingController::class, 'zoneStockSummary'])->name('stock-closing.zone-summary');
     Route::get('/stock-closing/create', [\App\Http\Controllers\MonthlyStockClosingController::class, 'create'])->name('stock-closing.create');
     Route::get('/stock-closing/check-month', [\App\Http\Controllers\MonthlyStockClosingController::class, 'checkMonthClosing'])->name('stock-closing.check-month');
     Route::get('/stock-closing/warehouse-products', [\App\Http\Controllers\MonthlyStockClosingController::class, 'getWarehouseProducts'])->name('stock-closing.warehouse-products');

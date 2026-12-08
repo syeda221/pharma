@@ -29,6 +29,7 @@
                                     <th>#</th>
                                     <th>Created By</th>
                                     <th>Name</th>
+                                    <th>Zone / District</th>
                                     <th>Location</th>
                                     <th>Remarks</th>
                                     <th>Action</th>
@@ -38,14 +39,22 @@
                                 @foreach ($warehouses as $key => $w)
                                     <tr>
                                         <td>{{ $key + 1 }}</td>
-                                        <td>{{ $w->user->name }}</td>
+                                        <td>{{ $w->user->name ?? 'System' }}</td>
                                         <td>{{ $w->warehouse_name }}</td>
+                                        <td>
+                                            @if ($w->zone)
+                                                <span class="badge bg-info text-dark">{{ $w->zone->zone }}</span>
+                                            @else
+                                                <span class="text-muted small">General / Unlinked</span>
+                                            @endif
+                                        </td>
                                         <td>{{ $w->location }}</td>
                                         <td>{{ $w->remarks }}</td>
                                         <td>
                                             @can('warehouse.edit')
                                                 <button class="btn btn-primary btn-sm edit-warehouse-btn"
                                                     data-id="{{ $w->id }}" data-name="{{ $w->warehouse_name }}"
+                                                    data-zone-id="{{ $w->zone_id ?? '' }}"
                                                     data-location="{{ $w->location }}" data-remarks="{{ $w->remarks }}"
                                                     data-bs-toggle="modal" data-bs-target="#warehouseModal">
                                                     Edit
@@ -84,6 +93,15 @@
                     <div class="modal-body">
                         <div class="mb-2"><input class="form-control" name="warehouse_name" id="warehouse_name"
                                 placeholder="Name" required></div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-bold text-muted mb-1">Zone / District (Optional)</label>
+                            <select class="form-control" name="zone_id" id="warehouse_zone_id">
+                                <option value="">-- General / Main Warehouse --</option>
+                                @foreach ($zones as $z)
+                                    <option value="{{ $z->id }}">{{ $z->zone }}</option>
+                                @endforeach
+                            </select>
+                        </div>
                         <div class="mb-2 d-none"><input class="form-control" name="creater_id" id=""
                                 value="{{ Auth()->user()->id }}" placeholder="Name" required></div>
                         <div class="mb-2"><input class="form-control" name="location" id="location"
@@ -121,24 +139,16 @@
         function clearWarehouse() {
             $('#warehouse_id').val('');
             $('#warehouse_name').val('');
+            $('#warehouse_zone_id').val('');
             $('#location').val('');
             $('#remarks').val('');
         }
 
-        // function editWarehouse(id,name,location,remarks){
-        //     alert(id);
-        //     $('#warehouse_id').val(id);
-        //     $('#warehouse_name').val(name);
-        //     $('#location').val(location);
-        //     $('#remarks').val(remarks);
-        //  }
-
         // Handle Edit button click
         $(document).on('click', '.edit-warehouse-btn', function() {
-            // alert("Edit button clicked ✅"+ $(this).data('id'));
-
             $('#warehouse_id').val($(this).data('id'));
             $('#warehouse_name').val($(this).data('name'));
+            $('#warehouse_zone_id').val($(this).data('zone-id') || '');
             $('#location').val($(this).data('location'));
             $('#remarks').val($(this).data('remarks'));
         });
