@@ -302,7 +302,28 @@ class WarehouseStockController extends Controller
 
     public function destroy(WarehouseStock $warehouseStock)
     {
-        $warehouseStock->delete();
+        DB::transaction(function () use ($warehouseStock) {
+            $qty = (float) $warehouseStock->total_pieces;
+            $productId = $warehouseStock->product_id;
+            $warehouseId = $warehouseStock->warehouse_id;
+            $stockId = $warehouseStock->id;
+
+            $warehouseStock->delete();
+
+            if ($qty != 0) {
+                DB::table('stock_movements')->insert([
+                    'product_id' => $productId,
+                    'warehouse_id' => $warehouseId,
+                    'type' => 'adjustment',
+                    'qty' => -$qty,
+                    'ref_type' => 'MANUAL_DELETE',
+                    'ref_id' => $stockId,
+                    'note' => 'Manual Stock Deleted from Warehouse Stock',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+        });
 
         return back()->with('success', 'Stock deleted successfully.');
     }

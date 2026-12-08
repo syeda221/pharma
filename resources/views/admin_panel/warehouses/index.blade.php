@@ -11,7 +11,7 @@
                     </div>
                     <div class="page-btn d-flex justify-content-end col-lg-6">
                         @can('warehouse.create')
-                            <button class="btn btn-outline-primary mb-2" data-bs-toggle="modal" data-bs-target="#warehouseModal"
+                            <button type="button" class="btn btn-outline-primary mb-2" data-toggle="modal" data-target="#warehouseModal"
                                 onclick="clearWarehouse()">Add Warehouse</button>
                         @endcan
                     </div>
@@ -52,16 +52,16 @@
                                         <td>{{ $w->remarks }}</td>
                                         <td>
                                             @can('warehouse.edit')
-                                                <button class="btn btn-primary btn-sm edit-warehouse-btn"
+                                                <button type="button" class="btn btn-primary btn-sm edit-warehouse-btn"
                                                     data-id="{{ $w->id }}" data-name="{{ $w->warehouse_name }}"
                                                     data-zone-id="{{ $w->zone_id ?? '' }}"
                                                     data-location="{{ $w->location }}" data-remarks="{{ $w->remarks }}"
-                                                    data-bs-toggle="modal" data-bs-target="#warehouseModal">
+                                                    data-toggle="modal" data-target="#warehouseModal">
                                                     Edit
                                                 </button>
                                             @endcan
                                             @can('warehouse.delete')
-                                                <button class="btn btn-danger btn-sm delete-btn"
+                                                <button type="button" class="btn btn-danger btn-sm delete-btn"
                                                     data-url="{{ url('warehouse/delete/' . $w->id) }}"
                                                     data-msg="Are you sure you want to delete this warehouse?" data-method="get"
                                                     onclick="logoutAndDeleteFunction(this)">
@@ -81,7 +81,7 @@
         </div>
     </div>
 
-    <div class="modal fade" id="warehouseModal">
+    <div class="modal fade" id="warehouseModal" tabindex="-1" role="dialog" aria-hidden="true">
         <div class="modal-dialog">
             <form action="{{ url('warehouse/store') }}" method="POST">
                 @csrf
@@ -89,6 +89,9 @@
                 <div class="modal-content">
                     <div class="modal-header">
                         <h5 class="modal-title">Add/Edit Warehouse</h5>
+                        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                            <span aria-hidden="true">&times;</span>
+                        </button>
                     </div>
                     <div class="modal-body">
                         <div class="mb-2"><input class="form-control" name="warehouse_name" id="warehouse_name"
@@ -111,8 +114,9 @@
                         </div>
                     </div>
                     <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
                         @canany(['warehouse.create', 'warehouse.edit'])
-                            <button class="btn btn-primary">Save</button>
+                            <button type="submit" class="btn btn-primary">Save</button>
                         @endcanany
                     </div>
                 </div>

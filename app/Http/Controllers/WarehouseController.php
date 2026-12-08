@@ -110,13 +110,21 @@ class WarehouseController extends Controller
     public function delete($id)
     {
         if (! auth()->user()->can('warehouse.delete')) {
-            return response()->json(['error' => 'Unauthorized action.'], 403);
+            if (request()->ajax() || request()->wantsJson()) {
+                return response()->json(['error' => 'Unauthorized action.'], 403);
+            }
+
+            return back()->with('error', 'Unauthorized action.');
         }
         Warehouse::findOrFail($id)->delete();
 
-        return response()->json([
-            'success' => 'Warehouse Deleted Successfully',
-            'reload' => true,
-        ]);
+        if (request()->ajax() || request()->wantsJson()) {
+            return response()->json([
+                'success' => 'Warehouse Deleted Successfully',
+                'reload' => true,
+            ]);
+        }
+
+        return back()->with('success', 'Warehouse Deleted Successfully');
     }
 }

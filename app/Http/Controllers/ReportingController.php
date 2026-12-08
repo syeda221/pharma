@@ -251,10 +251,13 @@ class ReportingController extends Controller
                     if ($dateTo)   $pReturnsQuery->whereDate('pri.created_at', '<=', $dateTo);
                     $purchaseReturnsList = $pReturnsQuery->select('pri.qty', 'pri.line_total', 'pri.color')->get();
 
-                    // Fetch Stock Adjustments
+                    // Fetch Stock Adjustments (including manual stock entries from warehouse_stocks)
                     $adjQuery = DB::table('stock_movements')
                         ->where('product_id', $product->id)
-                        ->where('type', 'adjustment')
+                        ->where(function($q) {
+                            $q->where('type', 'adjustment')
+                              ->orWhere('ref_type', 'MANUAL_STOCK_ENTRY');
+                        })
                         ->where(function($q) {
                             $q->whereNull('ref_type')->orWhereNotIn('ref_type', ['INIT', 'OPENING']);
                         });
@@ -265,10 +268,18 @@ class ReportingController extends Controller
                     if ($dateTo)   $adjQuery->whereDate('created_at', '<=', $dateTo);
                     $adjList = $adjQuery->select('qty', 'note', 'ref_type')->get();
 
-                    // Fetch Zone / Warehouse Opening Stock Movements
+                    // Fetch Zone / Warehouse Opening Stock Movements (and pre-period manual entries when dateFrom is set)
                     $openMovQuery = DB::table('stock_movements')
                         ->where('product_id', $product->id)
-                        ->where('ref_type', 'OPENING');
+                        ->where(function($q) use ($dateFrom) {
+                            $q->where('ref_type', 'OPENING');
+                            if ($dateFrom) {
+                                $q->orWhere(function($sub) use ($dateFrom) {
+                                    $sub->where('ref_type', 'MANUAL_STOCK_ENTRY')
+                                        ->whereDate('created_at', '<', $dateFrom);
+                                });
+                            }
+                        });
                     if ($warehouseId && $warehouseId !== 'all') {
                         $openMovQuery->where('warehouse_id', $warehouseId);
                     }

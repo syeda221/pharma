@@ -348,12 +348,6 @@
         var activeWhId = preSelectId || getActiveSaleWarehouseId() || $whInput.val() || "{{ auth()->user()->warehouse_id ?? 1 }}";
         $whInput.val(activeWhId);
 
-        const variantStockVal = $row.find('.variant-stock-value').val();
-        if (!forceUpdateStock && variantStockVal !== '' && variantStockVal !== undefined) {
-            $row.find('.stock').val(variantStockVal);
-            return;
-        }
-
         $.get('{{ route('warehouses.get') }}', {
                 product_id: productId
             })
@@ -385,9 +379,7 @@
                     } else {
                         disp = matched.stock;
                     }
-                    if (forceUpdateStock || !$row.find('.stock').val()) {
-                        $row.find('.stock').val(disp);
-                    }
+                    $row.find('.stock').val(disp);
                 }
             })
             .fail(function(xhr) {
@@ -1659,7 +1651,7 @@
         $('#sidebarProductSearch').on('input', function() {
             const q = $(this).val().trim();
             if (q.length < 1) return;
-            $.get('{{ route('search-product-name') }}', { q: q }).done(function(res) {
+            $.get('{{ route('search-product-name') }}', { q: q, warehouse_id: getActiveSaleWarehouseId() }).done(function(res) {
                 let html = '';
                 if (res && res.length > 0) {
                     res.forEach(p => {
