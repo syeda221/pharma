@@ -1571,6 +1571,7 @@ class PurchaseController extends Controller
             $balanceService = app(\App\Services\BalanceService::class);
             $voucherService = app(\App\Services\VoucherService::class);
             $transactionService = app(\App\Services\TransactionService::class);
+            $journalService = app(\App\Services\JournalEntryService::class);
             $expenseAccountId = $balanceService->getPurchaseExpenseId();
             $apAccountId = $balanceService->getAccountsPayableId();
 
@@ -1583,8 +1584,8 @@ class PurchaseController extends Controller
                 $purchaseVoucher->status = \App\Models\VoucherMaster::STATUS_DRAFT;
                 $purchaseVoucher->save();
 
-                // Clear old details and journal entries
-                $purchaseVoucher->journalEntries()->delete();
+                // Clear old details and reverse journal entries (restoring account balances)
+                $journalService->reverseEntriesForSource($purchaseVoucher);
                 $purchaseVoucher->details()->delete();
 
                 // Recreate details
@@ -1612,7 +1613,7 @@ class PurchaseController extends Controller
             $paymentVoucher = \App\Models\VoucherMaster::where('remarks', "Auto-Payment for Purchase #{$purchase->invoice_no}")->first();
             if (! empty($validPaymentAccounts)) {
                 if ($paymentVoucher) {
-                    $paymentVoucher->journalEntries()->delete();
+                    $journalService->reverseEntriesForSource($paymentVoucher);
                     $paymentVoucher->details()->delete();
                     $paymentVoucher->total_amount = $newPaidAmount;
                     $paymentVoucher->date = $purchase->purchase_date ? \Carbon\Carbon::parse($purchase->purchase_date)->format('Y-m-d') : now()->format('Y-m-d');
@@ -1645,7 +1646,7 @@ class PurchaseController extends Controller
                 }
             } else {
                 if ($paymentVoucher) {
-                    $paymentVoucher->journalEntries()->delete();
+                    $journalService->reverseEntriesForSource($paymentVoucher);
                     $paymentVoucher->details()->delete();
                     $paymentVoucher->delete();
                 }

@@ -72,7 +72,22 @@ class WarehouseStockController extends Controller
 
         $stocks = $query->paginate(20)->appends($request->query());
 
-        return view('admin_panel.warehouses.warehouse_stocks.index', compact('stocks', 'warehouses', 'products'));
+        $openingMap = collect();
+        if ($stocks->count() > 0) {
+            $warehouseIds = $stocks->pluck('warehouse_id')->unique()->values();
+            $productIds = $stocks->pluck('product_id')->unique()->values();
+
+            $openingMap = DB::table('stock_movements')
+                ->where('ref_type', 'OPENING')
+                ->whereIn('warehouse_id', $warehouseIds)
+                ->whereIn('product_id', $productIds)
+                ->selectRaw('warehouse_id, product_id, SUM(qty) as opening_qty')
+                ->groupBy('warehouse_id', 'product_id')
+                ->get()
+                ->keyBy(fn ($r) => $r->warehouse_id . '_' . $r->product_id);
+        }
+
+        return view('admin_panel.warehouses.warehouse_stocks.index', compact('stocks', 'warehouses', 'products', 'openingMap'));
     }
 
     public function show($id)

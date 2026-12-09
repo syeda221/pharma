@@ -174,7 +174,7 @@
                                 {{-- System Stock --}}
                                 <td class="text-center bg-light">
                                     <div class="fw-bold text-dark font-monospace">
-                                        {{ (int)$it->system_cartons }} Ctn {{ (int)$it->system_pieces > 0 ? '+ ' . (int)$it->system_pieces . ' Pcs' : '' }}
+                                        {{ (int)$it->system_total_pieces }} Pcs
                                     </div>
                                     <div class="text-muted small" style="font-size:10px;">Total: {{ (int)$it->system_total_pieces }} Pcs</div>
                                 </td>
@@ -182,7 +182,7 @@
                                 {{-- Physical Stock --}}
                                 <td class="text-center" style="background:#f8fafc;">
                                     <div class="fw-bold text-primary font-monospace">
-                                        {{ (int)$it->physical_cartons }} Ctn {{ (int)$it->physical_pieces > 0 ? '+ ' . (int)$it->physical_pieces . ' Pcs' : '' }}
+                                        {{ (int)$it->physical_total_pieces }} Pcs
                                     </div>
                                     <div class="text-muted small" style="font-size:10px;">Total: {{ (int)$it->physical_total_pieces }} Pcs</div>
                                 </td>

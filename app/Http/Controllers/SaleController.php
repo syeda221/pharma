@@ -2867,10 +2867,8 @@ class SaleController extends Controller
     {
         // Type: 'out' (Sale Posted), 'in' (Sale Cancelled), 'return' (Returned)
 
-        // Load items relationship if not already loaded
-        if (! $sale->relationLoaded('items')) {
-            $sale->load('items.product');
-        }
+        // Always reload items relationship so edits never use stale cached items
+        $sale->load('items.product');
 
         foreach ($sale->items as $item) {
             // Outsourced / Manual products do not affect warehouse stock
@@ -2971,7 +2969,7 @@ class SaleController extends Controller
                         'ref_type' => 'sale',
                         'ref_id' => $sale->id,
                         'note' => 'Sale Posted #'.$sale->invoice_no . $bonusInfo . ($alreadyReturned > 0 ? " (Net after {$alreadyReturned} returned)" : ''),
-                        'created_at' => now(),
+                        'created_at' => $sale->created_at ?? now(),
                         'updated_at' => now(),
                     ]);
                 }
@@ -3349,7 +3347,7 @@ class SaleController extends Controller
         $this->handleStockImpact($sale, 'in');
 
         // Delete stock movements for this sale
-        DB::table('stock_movements')->where('ref_type', 'sale')->where('ref_id', $sale->id)->delete();
+        DB::table('stock_movements')->whereIn('ref_type', ['sale', 'sale_in'])->where('ref_id', $sale->id)->delete();
 
         // 2. Reverse and delete Vouchers & Journal Entries
         $journalService = app(\App\Services\JournalEntryService::class);

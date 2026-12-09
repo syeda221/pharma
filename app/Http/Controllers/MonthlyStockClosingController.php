@@ -946,7 +946,7 @@ class MonthlyStockClosingController extends Controller
                 }
 
                 $ref = strtoupper((string) ($m->ref_type ?? ''));
-                if ($ref === 'OPENING') {
+                if (in_array($ref, ['OPENING', 'MANUAL_DELETE', 'MANUAL_EDIT_MODAL'])) {
                     $openingAdded += $qty;
                 } elseif (in_array($ref, ['PURCHASE', 'PURCHASE_EDIT', 'PURCHASE_DELETE', 'PO'])) {
                     $purchased += $qty;
@@ -956,7 +956,7 @@ class MonthlyStockClosingController extends Controller
                     $transferIn += abs($qty);
                 } elseif ($ref === 'TRANSFER_OUT') {
                     $transferOut += abs($qty);
-                } elseif (in_array($ref, ['SALE', 'SALE_IN', 'SO'])) {
+                } elseif (in_array($ref, ['SALE', 'SALE_IN', 'SALE_EDIT', 'SALE_DELETE', 'SO'])) {
                     $soldNet += (-1 * $qty);
                 } elseif ($ref === 'SALE_RETURN') {
                     $saleReturn += abs($qty);

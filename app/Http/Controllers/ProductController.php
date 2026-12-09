@@ -2031,7 +2031,7 @@ class ProductController extends Controller
         return DB::table('stock_movements')
             ->where('product_id', $productId)
             ->when($warehouseId, fn ($q) => $q->where('warehouse_id', $warehouseId))
-            ->whereIn('ref_type', ['OPENING', 'TRANSFER_IN', 'TRANSFER_OUT', 'STOCK_CLOSING', 'STOCK_ADJUSTMENT', 'ADJ', 'MANUAL_EDIT_MODAL'])
+            ->whereIn('ref_type', ['OPENING', 'TRANSFER_IN', 'TRANSFER_OUT', 'STOCK_CLOSING', 'STOCK_ADJUSTMENT', 'ADJ', 'MANUAL_EDIT_MODAL', 'MANUAL_STOCK_ENTRY', 'MANUAL_DELETE'])
             ->select('qty', 'ref_type', 'note')
             ->get();
     }

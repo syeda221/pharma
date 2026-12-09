@@ -170,7 +170,7 @@ class ReportingController extends Controller
                         ->where('product_id', $product->id)
                         ->where('type', 'adjustment')
                         ->where(function($q) {
-                            $q->whereNull('ref_type')->orWhereNotIn('ref_type', ['INIT', 'OPENING']);
+                            $q->whereNull('ref_type')->orWhereNotIn('ref_type', ['INIT', 'OPENING', 'MANUAL_DELETE', 'MANUAL_EDIT_MODAL']);
                         });
                     if ($warehouseId && $warehouseId !== 'all') {
                         $adjQuery->where('warehouse_id', $warehouseId);
@@ -259,7 +259,7 @@ class ReportingController extends Controller
                               ->orWhere('ref_type', 'MANUAL_STOCK_ENTRY');
                         })
                         ->where(function($q) {
-                            $q->whereNull('ref_type')->orWhereNotIn('ref_type', ['INIT', 'OPENING']);
+                            $q->whereNull('ref_type')->orWhereNotIn('ref_type', ['INIT', 'OPENING', 'MANUAL_DELETE', 'MANUAL_EDIT_MODAL']);
                         });
                     if ($warehouseId && $warehouseId !== 'all') {
                         $adjQuery->where('warehouse_id', $warehouseId);
@@ -272,7 +272,7 @@ class ReportingController extends Controller
                     $openMovQuery = DB::table('stock_movements')
                         ->where('product_id', $product->id)
                         ->where(function($q) use ($dateFrom) {
-                            $q->where('ref_type', 'OPENING');
+                            $q->whereIn('ref_type', ['OPENING', 'MANUAL_DELETE', 'MANUAL_EDIT_MODAL']);
                             if ($dateFrom) {
                                 $q->orWhere(function($sub) use ($dateFrom) {
                                     $sub->where('ref_type', 'MANUAL_STOCK_ENTRY')
@@ -4383,7 +4383,7 @@ class ReportingController extends Controller
             if ($ppb > 0) {
                 $ctn = floor($netDelivered / $ppb);
                 $loose = $netDelivered % $ppb;
-                $cartonDisplay = $ctn > 0 ? ($loose > 0 ? "{$ctn} Ctn . {$loose} Pcs" : "{$ctn} Cartons") : "{$loose} Pcs";
+                $cartonDisplay = $ctn > 0 ? ($loose > 0 ? "{$ctn} Ctn . {$loose} Pcs" : "{$ctn}") : "{$loose} Pcs";
             } else {
                 $cartonDisplay = "{$netDelivered} Pcs";
             }

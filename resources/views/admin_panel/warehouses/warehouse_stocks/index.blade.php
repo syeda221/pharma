@@ -101,8 +101,8 @@
         <div class="card premium-card border-0 shadow-sm rounded-4">
             <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <div>
-                    <h5 class="mb-0 fw-bold text-dark"><i class="fas fa-warehouse me-2 text-success"></i> Warehouse Stock</h5>
-                    <p class="text-muted mb-0 small">View and manage zone / warehouse stock inventories & opening balances</p>
+                    <h5 class="mb-0 fw-bold text-dark"><i class="fas fa-layer-group me-2 text-primary"></i> Opening Stock</h5>
+                    <p class="text-muted mb-0 small">View and manage zone / warehouse opening stock inventories</p>
                 </div>
                 <div class="d-flex align-items-center gap-2 flex-wrap">
                     <form method="GET" action="{{ route('warehouse_stocks.index') }}" class="d-flex align-items-center gap-2">
@@ -120,10 +120,7 @@
                     </form>
                     @can('warehouse.stock.create')
                         <button onclick="openOpeningModal()" class="btn btn-primary shadow-sm rounded-pill px-3 fw-bold">
-                            <i class="fas fa-layer-group me-1"></i> Zone Opening Stock
-                        </button>
-                        <button onclick="openAddModal()" class="btn btn-success shadow-sm rounded-pill px-3 fw-bold">
-                            <i class="fas fa-plus me-1"></i> Add Stock
+                            <i class="fas fa-layer-group me-1"></i> Add Opening Stock
                         </button>
                     @endcan
                 </div>
@@ -136,6 +133,7 @@
                                 <th class="text-uppercase small fw-bold">#</th>
                                 <th class="text-uppercase small fw-bold">Warehouse</th>
                                 <th class="text-uppercase small fw-bold">Product</th>
+                                <th class="text-uppercase small fw-bold text-center">Actual Opening</th>
                                 <th class="text-uppercase small fw-bold text-center">Total box</th>
                                 <th class="text-uppercase small fw-bold text-center">Total Pieces</th>
                                 {{-- <th class="text-uppercase small fw-bold">Remarks</th> --}}
@@ -169,6 +167,13 @@
                                             </div>
                                         </div>
                                     </td>
+                                    @php
+                                        $openingKey = $stock->warehouse_id . '_' . $stock->product_id;
+                                        $actualOpening = (float) ($openingMap->get($openingKey)->opening_qty ?? 0);
+                                    @endphp
+                                    <td class="text-center text-nowrap">
+                                        <span class="badge bg-dark text-white">{{ number_format($actualOpening) }}</span>
+                                    </td>
                                     <td class="text-center text-nowrap">
                                         <span class="badge bg-info text-dark">{{ $stock->quantity }} Boxes</span>
                                     </td>
@@ -176,8 +181,8 @@
                                         {{ number_format($stock->total_pieces) }}</td>
                                     <td class="text-end">
                                         @can('warehouse.stock.edit')
-                                            <button onclick="editStock({{ $stock->id }})"
-                                                class="btn btn-sm btn-icon btn-outline-primary rounded-circle">
+                                            <button onclick="editOpeningStock({{ $stock->warehouse_id }}, {{ $stock->product_id }}, {{ $stock->total_pieces }})"
+                                                class="btn btn-sm btn-icon btn-outline-primary rounded-circle" title="Edit Opening Stock">
                                                 <i class="fas fa-edit"></i>
                                             </button>
                                         @endcan
@@ -297,7 +302,7 @@
         <div class="modal-dialog modal-xl modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header" style="background: linear-gradient(135deg, #4f46e5 0%, #2563eb 100%);">
-                    <h5 class="modal-title"><i class="fas fa-layer-group me-2"></i>Zone / Warehouse Opening Stock Entry</h5>
+                    <h5 class="modal-title text-white fw-bold"><i class="fas fa-layer-group me-2"></i>Opening Stock Entry</h5>
                     <button type="button" class="close text-white" data-dismiss="modal" data-bs-dismiss="modal" aria-label="Close" style="opacity: 0.9; font-size: 1.5rem; background: transparent; border: none;">
                         <span aria-hidden="true">&times;</span>
                     </button>
@@ -678,6 +683,18 @@
             if ($('#openingRowsBody tr').length === 0) {
                 addOpeningRow();
             }
+            var modal = new bootstrap.Modal(document.getElementById('openingStockModal'));
+            modal.show();
+        }
+
+        function editOpeningStock(warehouseId, productId, totalPieces) {
+            $('#op_warehouse_id').val(warehouseId);
+            $('#openingStockModal select[name="mode"]').val('set');
+            $('#openingRowsBody').empty();
+            addOpeningRow();
+            const $firstRow = $('#openingRowsBody tr').first();
+            $firstRow.find('.op-prod-select').val(productId);
+            $firstRow.find('.op-qty-input').val(totalPieces).trigger('input');
             var modal = new bootstrap.Modal(document.getElementById('openingStockModal'));
             modal.show();
         }

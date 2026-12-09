@@ -977,7 +977,8 @@
                         data: function(params) {
                             return {
                                 term: params.term,
-                                page: params.page || 1
+                                page: params.page || 1,
+                                warehouse_id: $('#purchaseWarehouseSelect').val() || ''
                             };
                         },
                         processResults: function(data, params) {

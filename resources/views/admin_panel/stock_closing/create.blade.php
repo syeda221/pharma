@@ -340,7 +340,7 @@
     </div>
 
     {{-- ADJUSTMENT SUMMARY BOX (Appears at bottom for settlement & confirmation) --}}
-    <div class="card adjustment-box mb-3" id="adjustmentSummaryCard">
+    <div class="card adjustment-box mb-3 d-none" id="adjustmentSummaryCard">
         <div class="card-header py-2.5 px-3 d-flex align-items-center justify-content-between">
             <div class="d-flex align-items-center gap-2">
                 <span class="badge bg-primary text-white rounded-circle p-1.5">
@@ -434,19 +434,20 @@
                         </div>
                     </div>
 
-                    {{-- Action Trigger Buttons --}}
-                    <div class="d-flex align-items-center justify-content-end gap-2 pt-2 border-top mt-3" style="border-top: 1.5px solid #e2e8f0 !important;">
-                        <button type="button" class="btn btn-light border btn-sm px-3.5 py-2 fw-semibold text-secondary" id="btnResetAll" style="border-radius: 8px; border: 1.5px solid #cbd5e1 !important;">
-                            <i class="fas fa-undo me-1"></i> Reset Inputs
-                        </button>
-                        <button type="button" class="btn btn-primary btn-sm px-4 py-2 fw-bold d-inline-flex align-items-center shadow-sm" id="btnSaveClosing" style="border-radius: 8px; font-size: .86rem; background: #2563eb; border-color: #2563eb;">
-                            <i class="fas fa-save me-1.5"></i> Post & Apply Monthly Closing
-                        </button>
-                    </div>
                 </div>
             </div>
 
         </div>
+    </div>
+
+    {{-- Action Trigger Buttons --}}
+    <div class="d-flex align-items-center justify-content-end gap-2 pt-2 pb-3 mt-2">
+        <button type="button" class="btn btn-light border btn-sm px-3.5 py-2 fw-semibold text-secondary" id="btnResetAll" style="border-radius: 8px; border: 1.5px solid #cbd5e1 !important;">
+            <i class="fas fa-undo me-1"></i> Reset Inputs
+        </button>
+        <button type="button" class="btn btn-primary btn-sm px-4 py-2 fw-bold d-inline-flex align-items-center shadow-sm" id="btnSaveClosing" style="border-radius: 8px; font-size: .86rem; background: #2563eb; border-color: #2563eb;">
+            <i class="fas fa-save me-1.5"></i> Post & Apply Monthly Closing
+        </button>
     </div>
 
 </div>
@@ -538,7 +539,7 @@ $(document).ready(function() {
     // Fill All with System Stock Button
     $('#btnFillAll').on('click', function() {
         allItems.forEach(item => {
-            item.physical_cartons = item.system_cartons;
+            item.physical_cartons = 0;
             item.physical_pieces  = item.system_pieces;
             item.physical_total_pieces = item.system_total_pieces;
             item.variance_pieces = 0;
@@ -603,7 +604,7 @@ $(document).ready(function() {
                             system_formatted: p.system_formatted,
                             
                             // Physical initial inputs
-                            physical_cartons: p.system_cartons,
+                            physical_cartons: 0,
                             physical_pieces: p.system_pieces,
                             physical_total_pieces: p.system_total_pieces,
 
@@ -674,10 +675,10 @@ $(document).ready(function() {
                 varianceDisplay = '<span class="text-success fw-bold">0 Pcs</span>';
             } else if (item.status === 'shortage') {
                 statusBadge = '<span class="badge bg-danger-subtle text-danger border border-danger-subtle py-1 px-2" style="font-size:10.5px;"><i class="fas fa-arrow-down me-0.5"></i>Shortage</span>';
-                varianceDisplay = `<span class="text-danger fw-bold">${vSign}${vCtns} Ctn ${vPcs > 0 ? vPcs + ' Pcs' : ''} (${vSign}${vAbs} pcs)</span>`;
+                varianceDisplay = `<span class="text-danger fw-bold">${vSign}${vAbs} Pcs</span>`;
             } else if (item.status === 'surplus') {
                 statusBadge = '<span class="badge bg-primary-subtle text-primary border border-primary-subtle py-1 px-2" style="font-size:10.5px;"><i class="fas fa-arrow-up me-0.5"></i>Surplus</span>';
-                varianceDisplay = `<span class="text-primary fw-bold">${vSign}${vCtns} Ctn ${vPcs > 0 ? vPcs + ' Pcs' : ''} (${vSign}${vAbs} pcs)</span>`;
+                varianceDisplay = `<span class="text-primary fw-bold">${vSign}${vAbs} Pcs</span>`;
             }
 
             let isChecked = item.is_adjusted ? 'checked' : '';
@@ -706,12 +707,8 @@ $(document).ready(function() {
                     <td class="p-1.5" style="background: #f0f7ff; border-left: 2px solid #3b82f6 !important; border-right: 2px solid #3b82f6 !important;">
                         <div class="d-flex align-items-center gap-1.5">
                             <div class="input-group input-group-sm flex-fill">
-                                <span class="input-group-text px-1.5 fw-bold" style="font-size:11px; background:#e2e8f0; color:#0f172a; border: 1.5px solid #64748b; border-right:none;">Ctn</span>
-                                <input type="number" min="0" step="1" class="form-control closing-input input-cartons" value="${item.physical_cartons}">
-                            </div>
-                            <div class="input-group input-group-sm flex-fill">
                                 <span class="input-group-text px-1.5 fw-bold" style="font-size:11px; background:#e2e8f0; color:#0f172a; border: 1.5px solid #64748b; border-right:none;">Pcs</span>
-                                <input type="number" min="0" step="1" class="form-control closing-input input-pieces" value="${item.physical_pieces}">
+                                <input type="number" min="0" step="1" class="form-control closing-input input-pieces" value="${item.physical_total_pieces}">
                             </div>
                         </div>
                         <div class="text-center mt-1" style="font-size:11px;">
@@ -792,10 +789,10 @@ $(document).ready(function() {
             varianceDisplay = '<span class="text-success fw-bold">0 Pcs</span>';
         } else if (item.status === 'shortage') {
             statusBadge = '<span class="badge bg-danger-subtle text-danger border border-danger-subtle py-1 px-2" style="font-size:10.5px;"><i class="fas fa-arrow-down me-0.5"></i>Shortage</span>';
-            varianceDisplay = `<span class="text-danger fw-bold">${vSign}${vCtns} Ctn ${vPcs > 0 ? vPcs + ' Pcs' : ''} (${vSign}${vAbs} pcs)</span>`;
+            varianceDisplay = `<span class="text-danger fw-bold">${vSign}${vAbs} Pcs</span>`;
         } else {
             statusBadge = '<span class="badge bg-primary-subtle text-primary border border-primary-subtle py-1 px-2" style="font-size:10.5px;"><i class="fas fa-arrow-up me-0.5"></i>Surplus</span>';
-            varianceDisplay = `<span class="text-primary fw-bold">${vSign}${vCtns} Ctn ${vPcs > 0 ? vPcs + ' Pcs' : ''} (${vSign}${vAbs} pcs)</span>`;
+            varianceDisplay = `<span class="text-primary fw-bold">${vSign}${vAbs} Pcs</span>`;
         }
 
         tr.find('.variance-col').html(varianceDisplay);
@@ -910,8 +907,8 @@ $(document).ready(function() {
                 system_total_pieces: p.system_total_pieces,
                 system_cartons: p.system_cartons,
                 system_pieces: p.system_pieces,
-                physical_cartons: p.physical_cartons,
-                physical_pieces: p.physical_pieces,
+                physical_cartons: 0,
+                physical_pieces: p.physical_total_pieces,
                 is_adjusted: p.is_adjusted ? 1 : 0
             }))
         };

@@ -248,7 +248,7 @@
                     @csrf
                     <input type="hidden" name="sale_id" value="{{ $sale->id }}">
                     {{-- Assuming Single Branch/Warehouse for now or derived from Purchase --}}
-                    <input type="hidden" name="warehouse_id" value="{{ $sale->warehouse_id ?? 1 }}">
+                    <input type="hidden" name="warehouse_id" value="{{ $sale->warehouse_id ?? $sale->items->first()?->warehouse_id ?? 1 }}">
 
                     <!-- Alert Section -->
                     @if (session('success'))

@@ -320,7 +320,7 @@
     </div>
 
     {{-- ADJUSTMENT SUMMARY BOX --}}
-    <div class="card adjustment-box mb-3" id="adjustmentSummaryCard">
+    <div class="card adjustment-box mb-3 d-none" id="adjustmentSummaryCard">
         <div class="card-header py-2.5 px-3 d-flex align-items-center justify-content-between">
             <div class="d-flex align-items-center gap-2">
                 <span class="badge bg-warning text-dark rounded-circle p-1.5">
@@ -421,19 +421,21 @@
                         </div>
                     </div>
 
-                    {{-- Action Trigger Buttons --}}
-                    <div class="d-flex align-items-center justify-content-end gap-2 pt-2 border-top mt-3" style="border-top: 1.5px solid #e2e8f0 !important;">
-                        <a href="{{ route('stock-closing.show', $closing->id) }}" class="btn btn-light border btn-sm px-3.5 py-2 fw-semibold text-secondary" style="border-radius: 8px; border: 1.5px solid #cbd5e1 !important; font-size: .82rem;">
-                            <i class="fas fa-times me-1"></i> Cancel
-                        </a>
-                        <button type="button" class="btn btn-warning btn-sm px-4 py-2 fw-bold text-dark d-inline-flex align-items-center shadow-sm" id="btnUpdateClosing" style="border-radius: 8px; font-size: .86rem;">
-                            <i class="fas fa-sync-alt me-1.5"></i> Update & Re-apply Monthly Closing
-                        </button>
-                    </div>
+                    {{-- Action Trigger Buttons moved outside hidden card --}}
                 </div>
             </div>
 
         </div>
+    </div>
+
+    {{-- Action Trigger Buttons --}}
+    <div class="d-flex align-items-center justify-content-end gap-2 pt-2 mb-3">
+        <a href="{{ route('stock-closing.show', $closing->id) }}" class="btn btn-light border btn-sm px-3.5 py-2 fw-semibold text-secondary" style="border-radius: 8px; border: 1.5px solid #cbd5e1 !important; font-size: .82rem;">
+            <i class="fas fa-times me-1"></i> Cancel
+        </a>
+        <button type="button" class="btn btn-warning btn-sm px-4 py-2 fw-bold text-dark d-inline-flex align-items-center shadow-sm" id="btnUpdateClosing" style="border-radius: 8px; font-size: .86rem;">
+            <i class="fas fa-sync-alt me-1.5"></i> Update & Re-apply Monthly Closing
+        </button>
     </div>
 
 </div>
@@ -560,10 +562,10 @@ $(document).ready(function() {
                 varianceDisplay = '<span class="text-success fw-bold">0 Pcs</span>';
             } else if (item.status === 'shortage') {
                 statusBadge = '<span class="badge bg-danger-subtle text-danger border border-danger-subtle py-1 px-2" style="font-size:10.5px;"><i class="fas fa-arrow-down me-0.5"></i>Shortage</span>';
-                varianceDisplay = `<span class="text-danger fw-bold">${vSign}${vCtns} Ctn ${vPcs > 0 ? vPcs + ' Pcs' : ''} (${vSign}${vAbs} pcs)</span>`;
+                varianceDisplay = `<span class="text-danger fw-bold">${vSign}${vAbs} Pcs</span>`;
             } else if (item.status === 'surplus') {
                 statusBadge = '<span class="badge bg-primary-subtle text-primary border border-primary-subtle py-1 px-2" style="font-size:10.5px;"><i class="fas fa-arrow-up me-0.5"></i>Surplus</span>';
-                varianceDisplay = `<span class="text-primary fw-bold">${vSign}${vCtns} Ctn ${vPcs > 0 ? vPcs + ' Pcs' : ''} (${vSign}${vAbs} pcs)</span>`;
+                varianceDisplay = `<span class="text-primary fw-bold">${vSign}${vAbs} Pcs</span>`;
             }
 
             let isChecked = item.is_adjusted ? 'checked' : '';
@@ -588,13 +590,10 @@ $(document).ready(function() {
                         <div class="text-muted" style="font-size:10px;">Total: ${item.system_total_pieces} Pcs</div>
                     </td>
 
-                    {{-- Physical Input Column (Dual inputs: Cartons + Pcs) --}}
+                    {{-- Physical Input Column (Pcs only) --}}
                     <td class="p-1.5" style="background: #f0f7ff; border-left: 2px solid #3b82f6 !important; border-right: 2px solid #3b82f6 !important;">
                         <div class="d-flex align-items-center gap-1.5">
-                            <div class="input-group input-group-sm flex-fill">
-                                <span class="input-group-text px-1.5 fw-bold" style="font-size:11px; background:#e2e8f0; color:#0f172a; border: 1.5px solid #64748b; border-right:none;">Ctn</span>
-                                <input type="number" min="0" step="1" class="form-control closing-input input-cartons" value="${item.physical_cartons}">
-                            </div>
+                            <input type="hidden" class="input-cartons" value="${item.physical_cartons}">
                             <div class="input-group input-group-sm flex-fill">
                                 <span class="input-group-text px-1.5 fw-bold" style="font-size:11px; background:#e2e8f0; color:#0f172a; border: 1.5px solid #64748b; border-right:none;">Pcs</span>
                                 <input type="number" min="0" step="1" class="form-control closing-input input-pieces" value="${item.physical_pieces}">
@@ -678,10 +677,10 @@ $(document).ready(function() {
             varianceDisplay = '<span class="text-success fw-bold">0 Pcs</span>';
         } else if (item.status === 'shortage') {
             statusBadge = '<span class="badge bg-danger-subtle text-danger border border-danger-subtle py-1 px-2" style="font-size:10.5px;"><i class="fas fa-arrow-down me-0.5"></i>Shortage</span>';
-            varianceDisplay = `<span class="text-danger fw-bold">${vSign}${vCtns} Ctn ${vPcs > 0 ? vPcs + ' Pcs' : ''} (${vSign}${vAbs} pcs)</span>`;
+            varianceDisplay = `<span class="text-danger fw-bold">${vSign}${vAbs} Pcs</span>`;
         } else {
             statusBadge = '<span class="badge bg-primary-subtle text-primary border border-primary-subtle py-1 px-2" style="font-size:10.5px;"><i class="fas fa-arrow-up me-0.5"></i>Surplus</span>';
-            varianceDisplay = `<span class="text-primary fw-bold">${vSign}${vCtns} Ctn ${vPcs > 0 ? vPcs + ' Pcs' : ''} (${vSign}${vAbs} pcs)</span>`;
+            varianceDisplay = `<span class="text-primary fw-bold">${vSign}${vAbs} Pcs</span>`;
         }
 
         tr.find('.variance-col').html(varianceDisplay);
