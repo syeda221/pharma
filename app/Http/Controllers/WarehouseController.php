@@ -127,4 +127,57 @@ class WarehouseController extends Controller
 
         return back()->with('success', 'Warehouse Deleted Successfully');
     }
+
+    public function zoneSyncPreview()
+    {
+        if (! auth()->user()->can('warehouse.view')) {
+            return back()->with('error', 'Unauthorized action.');
+        }
+
+        $zones = \App\Models\Zone::orderBy('id')->get();
+        $preview = $zones->map(function ($zone) {
+            $existing = Warehouse::where('zone_id', $zone->id)->first();
+            return [
+                'zone_id' => $zone->id,
+                'zone_name' => $zone->zone,
+                'warehouse_id' => $existing?->id,
+                'warehouse_name' => $existing ? $existing->warehouse_name : $zone->zone,
+                'status' => $existing ? 'SKIP' : 'CREATE',
+            ];
+        });
+
+        $toCreateCount = $preview->where('status', 'CREATE')->count();
+        $skipCount = $preview->where('status', 'SKIP')->count();
+
+        return view('admin_panel.warehouses.zone_sync_preview', compact('preview', 'toCreateCount', 'skipCount'));
+    }
+
+    public function zoneSyncRun()
+    {
+        if (! auth()->user()->can('warehouse.create')) {
+            return back()->with('error', 'Unauthorized action.');
+        }
+
+        $created = 0;
+        \Illuminate\Support\Facades\DB::transaction(function () use (&$created) {
+            $zones = \App\Models\Zone::orderBy('id')->get();
+            foreach ($zones as $zone) {
+                if (Warehouse::where('zone_id', $zone->id)->exists()) {
+                    continue;
+                }
+                Warehouse::create([
+                    'branch_id' => auth()->user()->branch_id ?? 1,
+                    'creater_id' => auth()->id(),
+                    'warehouse_name' => $zone->zone,
+                    'zone_id' => $zone->id,
+                    'location' => $zone->zone,
+                    'remarks' => 'Auto-created for zone: ' . $zone->zone,
+                ]);
+                $created++;
+            }
+        });
+
+        return redirect()->route('warehouse.zone-sync.preview')
+            ->with('success', "{$created} dedicated warehouse(s) successfully created!");
+    }
 }

@@ -248,6 +248,8 @@ Route::middleware('auth')->group(function () {
 
     // ///
     Route::get('/warehouse', [WarehouseController::class, 'index'])->middleware('permission:warehouse.view');
+    Route::get('/warehouse/zone-sync-preview', [WarehouseController::class, 'zoneSyncPreview'])->middleware('permission:warehouse.view')->name('warehouse.zone-sync.preview');
+    Route::post('/warehouse/zone-sync-run', [WarehouseController::class, 'zoneSyncRun'])->middleware('permission:warehouse.create')->name('warehouse.zone-sync.run');
     Route::post('/warehouse/store', [WarehouseController::class, 'store'])->middleware('permission:warehouse.create|warehouse.edit');
     Route::get('/warehouse/delete/{id}', [WarehouseController::class, 'delete'])->middleware('permission:warehouse.delete');
 
